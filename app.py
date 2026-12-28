@@ -8,6 +8,8 @@ import subprocess
 from studio_db import connect as db_connect, init_db
 from work_schedule import is_production_window
 from media_cleanup import cleanup_media
+from media_registry import register_master_asset
+from master_asset_upload import store_reference_upload
 from agent_orchestrator import build_head_producer_prompt, parse_head_producer_plan, ROLE_KEYS, ROLE_LABELS
 from task_queue import enqueue_episode_tasks, queue_summary, list_episode_queue, claim_next_task, finish_task, fail_task, retry_failed_task
 from agent_worker import build_role_worker_prompt, validate_role_result
