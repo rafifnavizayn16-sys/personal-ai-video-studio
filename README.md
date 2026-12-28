@@ -17,8 +17,9 @@ The planned studio has 10 seats total: the human Owner plus 9 AI worker roles. T
 ## Current MVP status
 
 The current application is an early prototype, not yet the complete multi-agent 3D animation studio:
-- Password-protected login (no public registration); logout is an authenticated POST protected by CSRF validation.
-- CI tests cover database seeding, master-reference immutability, login access control, and logout CSRF behavior.
+- Password-protected login (no public registration); logout and master-reference uploads are authenticated and CSRF-protected.
+- Owner-only `/studio/references` accepts PNG/JPG/WEBP, PDF, TXT/MD, MP4/MOV/WEBM, and WAV/MP3 up to 50 MB. It stores unique file copies, records SHA-256 checksums, creates immutable versions, and writes activity-log entries.
+- GitHub Actions runs automated tests for database seeding, master-reference immutability and uploads, login access control, CSRF protections, task queue behavior, and production-window rules.
 - Paste a campaign brief / SOP.
 - Upload one raw video (MP4, MOV, MKV, WEBM; max 500 MB).
 - Claude creates a checklist and caption/hashtag suggestions from the brief and filename.
