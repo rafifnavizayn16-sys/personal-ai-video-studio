@@ -43,6 +43,20 @@ POSTGRES_SCHEMA = [
 "CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at)"
 ]
 
+class PostgresConnection:
+    """Small placeholder adapter so existing app SQL works on both engines."""
+    def __init__(self, raw):
+        self.raw = raw
+    def __enter__(self):
+        self.raw.__enter__()
+        return self
+    def __exit__(self, exc_type, exc, tb):
+        return self.raw.__exit__(exc_type, exc, tb)
+    def execute(self, sql, params=()):
+        return self.raw.execute(sql.replace("?", "%s"), params)
+    def executemany(self, sql, params):
+        return self.raw.executemany(sql.replace("?", "%s"), params)
+
 def connect():
     if DATABASE_URL:
         try:
@@ -50,7 +64,8 @@ def connect():
             from psycopg.rows import dict_row
         except ImportError as exc:
             raise RuntimeError("PostgreSQL driver missing; install requirements.txt") from exc
-        return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+        raw = psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+        return PostgresConnection(raw)
     conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
