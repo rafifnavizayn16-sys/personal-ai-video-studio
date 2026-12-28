@@ -410,7 +410,7 @@ def run_next_queued_task():
         )
         response.raise_for_status()
         payload = response.json()
-        model_text = "\\n".join(
+        model_text = "\n".join(
             part.get("text", "") for part in payload.get("content", [])
             if part.get("type") == "text"
         )
