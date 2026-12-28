@@ -1,0 +1,91 @@
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import studio_db
+import app as studio_app
+
+
+class ProductionWindowRouteTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_patch = patch.object(
+            studio_db, "DB_PATH", Path(self.temp_dir.name) / "window-test.sqlite3"
+        )
+        self.db_patch.start()
+        studio_db.init_db()
+        studio_app.app.config.update(TESTING=True, SECRET_KEY="test-secret")
+        self.client = studio_app.app.test_client()
+        self._login()
+        with studio_db.connect() as conn:
+            channel = conn.execute(
+                "SELECT id FROM channels WHERE slug='makeup-story'"
+            ).fetchone()
+            episode = conn.execute(
+                "INSERT INTO episodes(channel_id,title) VALUES (?,?) RETURNING id",
+                (channel["id"], "Test episode"),
+            ).fetchone()
+            self.episode_id = episode["id"]
+            conn.execute(
+                "INSERT INTO tasks(episode_id,role_key,title,status) VALUES (?,?,?,'pending')",
+                (self.episode_id, "video_editor", "Video Editor"),
+            )
+            self.task_id = conn.execute(
+                "SELECT id FROM tasks WHERE episode_id=?",
+                (self.episode_id,),
+            ).fetchone()["id"]
+
+    def tearDown(self):
+        self.db_patch.stop()
+        self.temp_dir.cleanup()
+
+    def _csrf(self):
+        response = self.client.get("/studio")
+        self.assertEqual(response.status_code, 200)
+        match = re.search(rb'name="_csrf_token" value="([^"]+)"', response.data)
+        self.assertIsNotNone(match)
+        return match.group(1).decode()
+
+    def _login(self):
+        response = self.client.get("/login")
+        match = re.search(rb'name="_csrf_token" value="([^"]+)"', response.data)
+        self.assertIsNotNone(match)
+        with patch.dict("os.environ", {"APP_PASSWORD": "test-password"}):
+            self.client.post(
+                "/login",
+                data={"_csrf_token": match.group(1).decode(), "password": "test-password"},
+            )
+
+    def test_task_cannot_start_outside_wib_window(self):
+        token = self._csrf()
+        with patch.object(studio_app, "is_production_window", return_value=False):
+            response = self.client.post(
+                f"/studio/tasks/{self.task_id}",
+                data={"_csrf_token": token, "status": "in_progress", "notes": ""},
+            )
+        self.assertEqual(response.status_code, 302)
+        with studio_db.connect() as conn:
+            task = conn.execute(
+                "SELECT status FROM tasks WHERE id=?", (self.task_id,)
+            ).fetchone()
+        self.assertEqual(task["status"], "pending")
+
+    def test_task_can_start_inside_wib_window(self):
+        token = self._csrf()
+        with patch.object(studio_app, "is_production_window", return_value=True):
+            response = self.client.post(
+                f"/studio/tasks/{self.task_id}",
+                data={"_csrf_token": token, "status": "in_progress", "notes": ""},
+            )
+        self.assertEqual(response.status_code, 302)
+        with studio_db.connect() as conn:
+            task = conn.execute(
+                "SELECT status FROM tasks WHERE id=?", (self.task_id,)
+            ).fetchone()
+        self.assertEqual(task["status"], "in_progress")
+
+
+if __name__ == "__main__":
+    unittest.main()
