@@ -97,7 +97,7 @@ Balas dalam Bahasa Indonesia dengan: ringkasan tujuan, checklist wajib, ide capt
         response = requests.post(
             "https://api.anthropic.com/v1/messages",
             headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-            json={"model": os.getenv("CLAUDE_MODEL", "claude-3-5-haiku-latest"), "max_tokens": 900,
+            json={"model": os.getenv("CLAUDE_MODEL", "claude-haiku-5-5"), "max_tokens": 900,
                   "messages": [{"role": "user", "content": prompt}]},
             timeout=45,
         )
