@@ -132,6 +132,47 @@ class ProductionWindowRouteTests(unittest.TestCase):
         self.assertIsNotNone(log)
 
 
+    def test_worker_does_not_claim_tasks_outside_wib_window(self):
+        from task_queue import enqueue_episode_tasks, list_episode_queue
+        enqueue_episode_tasks(self.episode_id)
+        token = self._csrf()
+        with patch.object(studio_app, "is_production_window", return_value=False):
+            with patch.object(studio_app.requests, "post") as api_call:
+                response = self.client.post(
+                    "/studio/queue/run-next",
+                    data={"_csrf_token": token},
+                )
+        self.assertEqual(response.status_code, 302)
+        api_call.assert_not_called()
+        items = list_episode_queue(self.episode_id)
+        self.assertTrue(all(item["status"] == "queued" for item in items))
+
+    def test_worker_completes_one_text_task_inside_wib_window(self):
+        from task_queue import enqueue_episode_tasks, list_episode_queue
+        enqueue_episode_tasks(self.episode_id)
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"content": [{
+                    "type": "text",
+                    "text": "Dokumen kerja divisi editor sudah tersusun dan cukup panjang untuk lolos validasi hasil agen.",
+                }]}
+
+        token = self._csrf()
+        with patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"}):
+            with patch.object(studio_app, "is_production_window", return_value=True):
+                with patch.object(studio_app.requests, "post", return_value=FakeResponse()):
+                    response = self.client.post(
+                        "/studio/queue/run-next",
+                        data={"_csrf_token": token},
+                    )
+        self.assertEqual(response.status_code, 302)
+        items = list_episode_queue(self.episode_id)
+        completed = [item for item in items if item["status"] == "completed"]
+        self.assertEqual(len(completed), 1)
+
     def test_task_can_start_inside_wib_window(self):
         token = self._csrf()
         with patch.object(studio_app, "is_production_window", return_value=True):
