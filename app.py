@@ -9,7 +9,8 @@ from studio_db import connect as db_connect, init_db
 from work_schedule import is_production_window
 from media_cleanup import cleanup_media
 from agent_orchestrator import build_head_producer_prompt, parse_head_producer_plan, ROLE_KEYS, ROLE_LABELS
-from task_queue import enqueue_episode_tasks, queue_summary, list_episode_queue
+from task_queue import enqueue_episode_tasks, queue_summary, list_episode_queue, claim_next_task, finish_task, fail_task
+from agent_worker import build_role_worker_prompt, validate_role_result
 from pathlib import Path
 from functools import wraps
 
@@ -198,11 +199,16 @@ def studio_board():
     </section>
     <section class="panel"><h2>Antrean produksi</h2>
       <p class="muted">Antrean tersimpan di database. Status queued berarti menunggu worker; belum ada pekerjaan yang diklaim atau dieksekusi.</p>
-      <p class="muted">Queued: {{ queue_counts.get('queued', 0) }} · Running: {{ queue_counts.get('running', 0) }} · Selesai: {{ queue_counts.get('completed', 0) }} · Gagal: {{ queue_counts.get('failed', 0) }}</p>
+      <p class="muted">Queued: {{ queue_counts.get('queued', 0) }} · Running: {{ queue_counts.get('running', 0) }} · Dokumen agen selesai: {{ queue_counts.get('completed', 0) }} · Gagal: {{ queue_counts.get('failed', 0) }}</p>
+      <form method="post" action="{{ url_for('run_next_queued_task') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf }}">
+        <button type="submit">Jalankan 1 task agen (dokumen teks)</button>
+      </form>
       {% if queue_items %}{% for q in queue_items %}
         <article style="border-top:1px solid #333;padding:10px 0">
           <strong>{{ q.role_key }}</strong><div class="muted">{{ q.episode_title }} · {{ q.status }} · percobaan {{ q.attempts }}</div>
           {% if q.last_error %}<p class="muted">{{ q.last_error }}</p>{% endif %}
+          {% if q.result %}<details><summary>Lihat dokumen hasil agen</summary><pre>{{ q.result }}</pre></details>{% endif %}
         </article>
       {% endfor %}{% else %}<p class="muted">Belum ada task yang masuk antrean.</p>{% endif %}
     </section>
@@ -350,6 +356,77 @@ def generate_episode_plan(episode_id):
         )
     queued_count = enqueue_episode_tasks(episode_id)
     flash(f"Rencana Head Producer tersimpan. {queued_count} task masuk antrean untuk worker. Antrean belum dieksekusi dan belum menghasilkan video atau aset.")
+    return redirect(url_for("studio_board"))
+
+
+@app.post("/studio/queue/run-next")
+@login_required
+def run_next_queued_task():
+    validate_csrf()
+    if not is_production_window():
+        flash("Worker berhenti di luar jam produksi WIB. Coba lagi pada pukul 19.00–10.00.")
+        return redirect(url_for("studio_board"))
+    api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        flash("Worker belum tersambung: atur ANTHROPIC_API_KEY di hosting.")
+        return redirect(url_for("studio_board"))
+
+    claimed = claim_next_task()
+    if not claimed:
+        flash("Tidak ada task antrean yang siap dijalankan.")
+        return redirect(url_for("studio_board"))
+
+    with db_connect() as conn:
+        task = conn.execute(
+            """SELECT tasks.id, tasks.notes, episodes.title AS episode_title
+               FROM tasks JOIN episodes ON episodes.id=tasks.episode_id
+               WHERE tasks.id=?""",
+            (claimed["task_id"],),
+        ).fetchone()
+        prior = [dict(row) for row in conn.execute(
+            """SELECT task_queue.role_key, task_queue.result
+               FROM task_queue WHERE episode_id=? AND status='completed'
+               ORDER BY id""",
+            (claimed["episode_id"],),
+        ).fetchall()]
+
+    try:
+        prompt = build_role_worker_prompt(
+            claimed["role_key"], task["episode_title"], task["notes"], prior
+        )
+        response = requests.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+            json={
+                "model": os.getenv("CLAUDE_MODEL", "claude-haiku-5-5"),
+                "max_tokens": 1800,
+                "messages": [{"role": "user", "content": prompt}],
+            },
+            timeout=90,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        model_text = "\\n".join(
+            part.get("text", "") for part in payload.get("content", [])
+            if part.get("type") == "text"
+        )
+        result = validate_role_result(model_text)
+        finish_task(claimed["id"], result)
+        with db_connect() as conn:
+            conn.execute(
+                "INSERT INTO activity_logs(actor,action,entity_type,entity_id,details) VALUES (?,?,?,?,?)",
+                (claimed["role_key"], "agent_document_created", "task", claimed["task_id"],
+                 "Dokumen teks agen tersimpan; produksi media fisik/3D tetap memerlukan alat khusus dan review."),
+            )
+        flash(f"Agen {claimed['role_key']} menyelesaikan dokumen teks. Periksa hasilnya di antrean.")
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        app.logger.exception("Role agent task failed")
+        fail_task(claimed["id"], "Worker gagal menghasilkan dokumen valid. Coba buat ulang task setelah memeriksa API.")
+        flash("Worker gagal. Task ditandai gagal dan detail teknis disimpan di log server.")
     return redirect(url_for("studio_board"))
 
 
