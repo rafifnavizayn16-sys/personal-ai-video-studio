@@ -1,0 +1,189 @@
+import os
+import re
+import uuid
+import json
+import subprocess
+from pathlib import Path
+from functools import wraps
+
+import requests
+from flask import Flask, request, redirect, url_for, session, send_from_directory, render_template_string, flash
+from werkzeug.utils import secure_filename
+
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(os.getenv("DATA_DIR", BASE_DIR / "data"))
+UPLOAD_DIR = DATA_DIR / "uploads"
+OUTPUT_DIR = DATA_DIR / "outputs"
+for folder in (UPLOAD_DIR, OUTPUT_DIR):
+    folder.mkdir(parents=True, exist_ok=True)
+
+app = Flask(__name__)
+app.secret_key = os.getenv("SECRET_KEY", "dev-only-change-this-before-deploy")
+app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
+ALLOWED = {".mp4", ".mov", ".mkv", ".webm"}
+
+PAGE = """
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Personal AI Video Studio</title><style>
+:root{color-scheme:dark;--bg:#090909;--panel:#151515;--gold:#d6b35b;--muted:#aaa}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f4f4;font:15px system-ui, sans-serif}
+main{max-width:850px;margin:34px auto;padding:0 18px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:25px;margin:0;color:var(--gold)}h2{font-size:18px;margin-top:0}
+.panel{background:var(--panel);border:1px solid #333;border-radius:14px;padding:20px;margin:18px 0}
+label{display:block;margin:14px 0 7px;color:#ddd}input,textarea{width:100%;padding:12px;border-radius:9px;border:1px solid #444;background:#090909;color:white}
+textarea{min-height:125px;resize:vertical}button,.btn{display:inline-block;background:var(--gold);color:#17130a;border:0;border-radius:9px;padding:11px 16px;font-weight:700;text-decoration:none;cursor:pointer;margin-top:14px}
+.secondary{background:#292929;color:#eee;border:1px solid #444}.muted{color:var(--muted);font-size:13px}.flash{padding:11px;border-radius:8px;background:#302819;margin:10px 0}
+video{width:100%;max-height:520px;background:#000;border-radius:10px;margin-top:12px}.row{display:flex;gap:10px;flex-wrap:wrap}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:14px;border-radius:9px;color:#eee}
+a{color:var(--gold)}.logout{font-size:13px}.hidden{display:none}
+</style></head><body><main>
+<div class="top"><div><h1>PERSONAL AI VIDEO STUDIO</h1><div class="muted">Claude + FFmpeg · private workspace</div></div>{% if logged %}<a class="logout" href="{{ url_for('logout') }}">Keluar</a>{% endif %}</div>
+{% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}
+{{ body|safe }}
+</main></body></html>
+"""
+
+def page(body, **kwargs):
+    return render_template_string(PAGE, body=render_template_string(body, **kwargs), logged=session.get("logged_in", False))
+
+def login_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not session.get("logged_in"):
+            return redirect(url_for("login"))
+        return fn(*args, **kwargs)
+    return wrapper
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        expected = os.getenv("APP_PASSWORD")
+        if not expected:
+            flash("Admin belum mengatur APP_PASSWORD di environment variables.")
+        elif request.form.get("password", "") == expected:
+            session.clear()
+            session["logged_in"] = True
+            return redirect(url_for("home"))
+        else:
+            flash("Password tidak cocok.")
+    return page("""
+    <section class="panel"><h2>Masuk ke workspace</h2>
+    <form method="post"><label>Password aplikasi</label><input type="password" name="password" required autocomplete="current-password">
+    <button type="submit">Masuk</button></form><p class="muted">Akses pribadi. Tidak ada pendaftaran publik.</p></section>
+    """)
+
+@app.get("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+def call_claude(brief, filename):
+    key = os.getenv("ANTHROPIC_API_KEY")
+    if not key:
+        return "Claude belum tersambung. Tambahkan ANTHROPIC_API_KEY di environment variables hosting."
+    prompt = f"""Kamu asisten editor video. Analisis brief campaign berikut dan buat checklist kerja yang jelas.
+Jangan mengarang isi visual video karena kamu belum melihat videonya. Kamu hanya tahu nama file.
+Brief campaign/SOP:
+{brief}
+
+Nama file video: {filename}
+
+Balas dalam Bahasa Indonesia dengan: ringkasan tujuan, checklist wajib, ide caption singkat, saran hashtag yang relevan, dan hal yang harus dicek manual sebelum approval."""
+    try:
+        response = requests.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+            json={"model": os.getenv("CLAUDE_MODEL", "claude-3-5-haiku-latest"), "max_tokens": 900,
+                  "messages": [{"role": "user", "content": prompt}]},
+            timeout=45,
+        )
+        response.raise_for_status()
+        data = response.json()
+        return "\n".join(part.get("text", "") for part in data.get("content", []) if part.get("type") == "text") or "Claude tidak mengembalikan teks."
+    except requests.RequestException as exc:
+        return f"Gagal menghubungi Claude API: {exc}"
+
+@app.route("/", methods=["GET", "POST"])
+@login_required
+def home():
+    result = None
+    if request.method == "POST":
+        upload = request.files.get("video")
+        brief = request.form.get("brief", "").strip()
+        if not upload or not upload.filename:
+            flash("Pilih file video terlebih dahulu.")
+        elif Path(upload.filename).suffix.lower() not in ALLOWED:
+            flash("Format belum didukung. Gunakan MP4, MOV, MKV, atau WEBM.")
+        elif not brief:
+            flash("Isi brief campaign atau SOP terlebih dahulu.")
+        else:
+            original = secure_filename(upload.filename) or "video"
+            token = uuid.uuid4().hex
+            source = UPLOAD_DIR / f"{token}_{original}"
+            output_name = f"{token}_vertical.mp4"
+            output = OUTPUT_DIR / output_name
+            upload.save(source)
+            analysis = call_claude(brief[:12000], original)
+            command = [
+                "ffmpeg", "-y", "-i", str(source), "-vf",
+                "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(output)
+            ]
+            try:
+                proc = subprocess.run(command, capture_output=True, text=True, timeout=900)
+                if proc.returncode != 0:
+                    flash("FFmpeg gagal memproses video. Pastikan file tidak rusak dan codec didukung.")
+                    result = {"analysis": analysis}
+                else:
+                    result = {"analysis": analysis, "video": output_name}
+            except FileNotFoundError:
+                flash("FFmpeg belum tersedia di server.")
+                result = {"analysis": analysis}
+            except subprocess.TimeoutExpired:
+                flash("Proses video melewati batas waktu. Coba file yang lebih pendek.")
+                result = {"analysis": analysis}
+            finally:
+                try:
+                    source.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    return page("""
+    <section class="panel"><h2>1. Masukkan bahan campaign</h2>
+    <form method="post" enctype="multipart/form-data">
+      <label>Brief campaign / SOP</label><textarea name="brief" required placeholder="Tempel arahan campaign, aturan edit, caption, dan ketentuan lainnya..."></textarea>
+      <label>Video mentah</label><input type="file" name="video" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" required>
+      <p class="muted">Maksimal 500 MB. Video akan diubah ke format vertikal 9:16 (1080 × 1920).</p>
+      <button type="submit">Analisis & proses video</button>
+    </form></section>
+    {% if result %}<section class="panel"><h2>2. Hasil analisis Claude</h2><pre>{{ result.analysis }}</pre>
+    {% if result.video %}<h2>3. Preview hasil FFmpeg</h2><video controls playsinline src="{{ url_for('media', filename=result.video) }}"></video>
+    <div class="row"><a class="btn" href="{{ url_for('download', filename=result.video) }}">Unduh video</a>
+    <span class="muted">Periksa hasil secara manual sebelum digunakan atau diunggah.</span></div>{% endif %}</section>{% endif %}
+    <section class="panel"><h2>Alur kerja</h2><p class="muted">Upload brief + video → Claude membuat checklist dari brief → FFmpeg membuat versi 9:16 → kamu preview dan memutuskan sendiri apakah sudah layak. Aplikasi ini belum menilai isi visual, memilih momen terbaik, atau mengunggah ke Instagram.</p></section>
+    """, result=result)
+
+@app.get("/media/<path:filename>")
+@login_required
+def media(filename):
+    if not re.fullmatch(r"[a-f0-9]{32}_vertical\.mp4", filename):
+        return "Not found", 404
+    return send_from_directory(OUTPUT_DIR, filename, mimetype="video/mp4", as_attachment=False)
+
+@app.get("/download/<path:filename>")
+@login_required
+def download(filename):
+    if not re.fullmatch(r"[a-f0-9]{32}_vertical\.mp4", filename):
+        return "Not found", 404
+    return send_from_directory(OUTPUT_DIR, filename, as_attachment=True)
+
+@app.errorhandler(413)
+def too_large(_error):
+    return "File terlalu besar. Batas upload 500 MB.", 413
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "10000")))
