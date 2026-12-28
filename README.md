@@ -19,7 +19,7 @@ Set these in the hosting provider's secret/environment settings. Never commit AP
 - `SECRET_KEY`: a long random secret used to sign login sessions.
 - `ANTHROPIC_API_KEY`: your Claude API key.
 - `DATA_DIR`: optional; defaults to `./data`. For persistent hosting storage, point this to the mounted disk path (for example `/var/data`).
-- `CLAUDE_MODEL`: optional model name; defaults to `claude-3-5-haiku-latest`.
+- `CLAUDE_MODEL`: optional model name; defaults to `claude-haiku-5-5`.
 
 ## Run locally
 1. Install Python 3.12 and FFmpeg.
