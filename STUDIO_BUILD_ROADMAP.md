@@ -10,6 +10,7 @@ This roadmap is the source of truth for the Personal AI Video Studio. A GitHub P
 - The Makeup Story channel and Razza, Tio, and Tania seed records are created automatically.
 - The Head Producer can create a structured plan and role instructions for nine divisions.
 - A queue worker can execute one role task per Owner click and save a text-only work document. It is not an autonomous always-on worker.
+- Owner-only master reference upload is available at `/studio/references`, with a 50 MB limit, extension allowlist, unique storage names, SHA-256 checksums, immutable version records, and activity-log entries.
 - QC is blocked until all eight other role tasks for the same episode are complete.
 - Worker leases expire after 10 minutes. Expired tasks are recovered on a later claim, retried within the configured attempt limit, and marked failed after the limit.
 - Production starts are restricted to 19:00–10:00 WIB. The dashboard itself is not restricted to those hours.
@@ -55,6 +56,7 @@ This roadmap is the source of truth for the Personal AI Video Studio. A GitHub P
 
 ### Phase 04 — Reference and media handling
 - [x] Add authenticated Owner upload UI, extension/50 MB validation, unique safe storage paths, immutable version registration, SHA-256 checksums, and upload audit events.
+- [x] Add route tests for login protection, successful uploads, version increments, audit logging, and rejected file types.
 - [x] Add a backend helper to calculate SHA-256 checksums and register successive immutable master-reference versions.
 - [ ] Add read-only analysis copies and worker access controls; upload audit history is now recorded.
 - [ ] Store source media, derived media, render outputs, captions, and asset-license notes separately.
@@ -84,4 +86,4 @@ This roadmap is the source of truth for the Personal AI Video Studio. A GitHub P
 
 ## Immediate next implementation
 
-Continue Phase 04 by testing the new authenticated Owner upload flow end-to-end, then add read-only analysis copies and worker access controls. Keep actual media bytes on the app filesystem only until a durable storage provider is deliberately selected. Render deployment remains paused by the Owner; do not configure billing, deploy, or claim online availability. Do not treat the studio as always-on or fully autonomous until a live deployment, persistent database, and a real background runner have all been verified.
+Continue Phase 04 by adding read-only analysis copies and worker access controls. Keep actual media bytes on the app filesystem only until a durable storage provider is deliberately selected. Render deployment remains paused by the Owner; do not configure billing, deploy, or claim online availability. Do not treat the studio as always-on or fully autonomous until a live deployment, persistent database, and a real background runner have all been verified.
