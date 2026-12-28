@@ -22,7 +22,8 @@ The current application is an early prototype, not yet the complete multi-agent 
 - Paste a campaign brief / SOP.
 - Upload one raw video (MP4, MOV, MKV, WEBM; max 500 MB).
 - Claude creates a checklist and caption/hashtag suggestions from the brief and filename.
-- The Owner can request a structured Head Producer plan for an episode; it fills task instructions for all nine divisions, records unresolved questions/dependencies, and leaves execution statuses pending.
+- The Owner can request a structured Head Producer plan for an episode; it fills task instructions for all nine divisions and records unresolved questions/dependencies.
+- After a valid plan is saved, the nine role tasks are added idempotently to a persistent SQLite/Neon queue. Queue status `queued` means waiting for an execution worker; it does not mean the task has run.
 - FFmpeg converts the video to 9:16 (1080x1920).
 - Preview and download.
 
