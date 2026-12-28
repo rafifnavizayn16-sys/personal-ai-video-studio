@@ -60,6 +60,50 @@ class TaskQueueTests(unittest.TestCase):
         item = next(item for item in list_episode_queue(self.episode_id) if item["id"] == claimed["id"])
         self.assertEqual(item["status"], "queued")
 
+    def test_qc_waits_until_all_other_episode_tasks_are_completed(self):
+        enqueue_episode_tasks(self.episode_id)
+        first = claim_next_task("test-worker")
+        finish_task(first["id"], "Hasil divisi pertama cukup panjang untuk validasi.")
+        second = claim_next_task("test-worker")
+        finish_task(second["id"], "Hasil divisi kedua cukup panjang untuk validasi.")
+        self.assertIsNone(claim_next_task("test-worker"))
+        with studio_db.connect() as conn:
+            conn.execute(
+                "UPDATE task_queue SET status='completed',result=? WHERE episode_id=? AND role_key='video_editor'",
+                ("Hasil video editor yang sudah selesai dan dapat ditinjau.", self.episode_id),
+            )
+        qc = claim_next_task("test-worker")
+        self.assertIsNotNone(qc)
+        self.assertEqual(qc["role_key"], "qc_inspector")
+
+    def test_expired_worker_lease_is_recovered_and_retried(self):
+        enqueue_episode_tasks(self.episode_id)
+        claimed = claim_next_task("worker-that-stopped")
+        with studio_db.connect() as conn:
+            conn.execute(
+                "UPDATE task_queue SET locked_until=datetime('now','-1 minute') WHERE id=?",
+                (claimed["id"],),
+            )
+        recovered = claim_next_task("replacement-worker")
+        self.assertEqual(recovered["id"], claimed["id"])
+        self.assertEqual(recovered["attempts"], 2)
+
+    def test_expired_lease_at_attempt_limit_is_failed(self):
+        enqueue_episode_tasks(self.episode_id)
+        claimed = claim_next_task("worker-that-stopped")
+        with studio_db.connect() as conn:
+            conn.execute(
+                "UPDATE task_queue SET attempts=max_attempts,locked_until=datetime('now','-1 minute') WHERE id=?",
+                (claimed["id"],),
+            )
+        claim_next_task("replacement-worker")
+        with studio_db.connect() as conn:
+            item = conn.execute(
+                "SELECT status,last_error FROM task_queue WHERE id=?", (claimed["id"],)
+            ).fetchone()
+        self.assertEqual(item["status"], "failed")
+        self.assertIn("maximum attempts", item["last_error"])
+
     def test_new_queue_items_are_not_claimed_or_marked_complete(self):
         enqueue_episode_tasks(self.episode_id)
         items = list_episode_queue(self.episode_id)
