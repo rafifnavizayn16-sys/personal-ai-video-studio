@@ -43,3 +43,58 @@ def list_episode_queue(episode_id):
                FROM task_queue WHERE episode_id=? ORDER BY id""",
             (episode_id,),
         ).fetchall()
+
+
+
+def claim_next_task(worker_id="studio-web"):
+    """Atomically claim one queued task; safe for concurrent workers."""
+    with connect() as conn:
+        if DATABASE_URL:
+            row = conn.execute(
+                """UPDATE task_queue
+                   SET status='running', attempts=attempts+1, worker_id=?,
+                       locked_until=CURRENT_TIMESTAMP + INTERVAL '10 minutes',
+                       updated_at=CURRENT_TIMESTAMP
+                   WHERE id=(
+                       SELECT id FROM task_queue
+                       WHERE status='queued' AND available_at<=CURRENT_TIMESTAMP
+                       ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1
+                   )
+                   RETURNING id,task_id,episode_id,role_key,attempts""",
+                (worker_id,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """UPDATE task_queue
+                   SET status='running', attempts=attempts+1, worker_id=?,
+                       locked_until=datetime('now','+10 minutes'),
+                       updated_at=CURRENT_TIMESTAMP
+                   WHERE id=(
+                       SELECT id FROM task_queue
+                       WHERE status='queued' AND available_at<=CURRENT_TIMESTAMP
+                       ORDER BY id LIMIT 1
+                   ) AND status='queued'
+                   RETURNING id,task_id,episode_id,role_key,attempts""",
+                (worker_id,),
+            ).fetchone()
+    return dict(row) if row else None
+
+
+def finish_task(queue_id, result):
+    with connect() as conn:
+        conn.execute(
+            """UPDATE task_queue SET status='completed',result=?,last_error='',
+               locked_until=NULL,worker_id=NULL,updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND status='running'""",
+            (result[:8000], queue_id),
+        )
+
+
+def fail_task(queue_id, error):
+    with connect() as conn:
+        conn.execute(
+            """UPDATE task_queue SET status='failed',last_error=?,locked_until=NULL,
+               worker_id=NULL,updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND status='running'""",
+            ((error or "Worker gagal")[:1000], queue_id),
+        )
