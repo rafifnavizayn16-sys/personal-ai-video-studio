@@ -5,6 +5,7 @@ import json
 import hmac
 import secrets
 import subprocess
+from studio_db import connect as db_connect, init_db
 from pathlib import Path
 from functools import wraps
 
@@ -18,6 +19,9 @@ UPLOAD_DIR = DATA_DIR / "uploads"
 OUTPUT_DIR = DATA_DIR / "outputs"
 for folder in (UPLOAD_DIR, OUTPUT_DIR):
     folder.mkdir(parents=True, exist_ok=True)
+
+# Initialize persistent studio data on startup.
+init_db()
 
 app = Flask(__name__)
 app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(32)
@@ -79,7 +83,35 @@ def login_required(fn):
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    # Minimal public health response; never expose secrets or configuration.
+    try:
+        with db_connect() as conn:
+            conn.execute("SELECT 1").fetchone()
+        return {"status": "ok", "database": "ok"}
+    except Exception:
+        app.logger.exception("Health check database failure")
+        return {"status": "degraded", "database": "unavailable"}, 503
+
+
+@app.get("/api/studio/overview")
+@login_required
+def studio_overview():
+    """Authenticated, read-only API foundation for the dashboard."""
+    with db_connect() as conn:
+        channels = [dict(row) for row in conn.execute(
+            "SELECT id, slug, name, status FROM channels ORDER BY id"
+        )]
+        characters = [dict(row) for row in conn.execute(
+            """SELECT characters.id, characters.name, channels.slug AS channel
+               FROM characters LEFT JOIN channels ON channels.id = characters.channel_id
+               ORDER BY characters.id"""
+        )]
+        counts = {
+            "episodes": conn.execute("SELECT COUNT(*) FROM episodes").fetchone()[0],
+            "tasks": conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
+            "approvals": conn.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
+        }
+    return {"channels": channels, "characters": characters, "counts": counts}
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
