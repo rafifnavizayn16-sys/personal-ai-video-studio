@@ -75,5 +75,36 @@ class MasterReferenceRouteTests(unittest.TestCase):
         self.assertEqual(count, 0)
 
 
+    def test_upload_requires_csrf_token(self):
+        response = self.client.post(
+            "/studio/references",
+            data={
+                "channel_slug": "makeup-story",
+                "reference": (io.BytesIO(b"reference bytes"), "notes.txt"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 400)
+        with studio_db.connect() as conn:
+            count = conn.execute("SELECT COUNT(*) AS count FROM master_assets").fetchone()["count"]
+        self.assertEqual(count, 0)
+
+    def test_uploaded_master_record_is_immutable(self):
+        response = self.client.post(
+            "/studio/references",
+            data={
+                "_csrf_token": "route-test-csrf",
+                "channel_slug": "makeup-story",
+                "reference": (io.BytesIO(b"reference bytes"), "notes.txt"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 302)
+        with studio_db.connect() as conn:
+            with self.assertRaises(Exception):
+                conn.execute("UPDATE master_assets SET filename='tampered.txt' WHERE id=1")
+            with self.assertRaises(Exception):
+                conn.execute("DELETE FROM master_assets WHERE id=1")
+
 if __name__ == "__main__":
     unittest.main()
