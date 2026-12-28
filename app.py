@@ -8,6 +8,7 @@ import subprocess
 from studio_db import connect as db_connect, init_db
 from work_schedule import is_production_window
 from media_cleanup import cleanup_media
+from agent_orchestrator import build_head_producer_prompt, parse_head_producer_plan, ROLE_KEYS, ROLE_LABELS
 from pathlib import Path
 from functools import wraps
 
@@ -176,6 +177,10 @@ def studio_board():
         <article style="border-top:1px solid #333;padding:14px 0">
           <strong>{{ e.title }}</strong><div class="muted">{{ e.channel_name }} · {{ e.status }} · {{ e.task_count }} task</div>
           <p>{{ e.synopsis }}</p>
+          <form method="post" action="{{ url_for('generate_episode_plan', episode_id=e.id) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf }}">
+            <button type="submit">Minta Head Producer susun rencana AI</button>
+          </form>
           <form method="post" action="{{ url_for('record_approval', episode_id=e.id) }}">
             <input type="hidden" name="_csrf_token" value="{{ csrf }}">
             <label>Catatan review Owner</label><input name="notes" maxlength="2000">
@@ -189,6 +194,7 @@ def studio_board():
       {% if tasks %}{% for t in tasks %}
         <article style="border-top:1px solid #333;padding:12px 0">
           <strong>{{ t.title }}</strong><div class="muted">{{ t.episode_title }} · {{ t.status }}</div>
+          {% if t.notes %}<p class="muted">{{ t.notes }}</p>{% endif %}
           <form method="post" action="{{ url_for('update_task', task_id=t.id) }}">
             <input type="hidden" name="_csrf_token" value="{{ csrf }}">
             <select name="status">
@@ -238,6 +244,95 @@ def create_episode():
             (episode_id, title),
         )
     flash("Episode dibuat dan 9 task awal berhasil disusun.")
+    return redirect(url_for("studio_board"))
+
+
+@app.post("/studio/episodes/<int:episode_id>/generate-plan")
+@login_required
+def generate_episode_plan(episode_id):
+    validate_csrf()
+    if not is_production_window():
+        flash("Studio sedang di luar jam produksi. Rencana AI dapat dimulai kembali pukul 19.00 WIB.")
+        return redirect(url_for("studio_board"))
+
+    api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        flash("Head Producer belum tersambung: atur ANTHROPIC_API_KEY di hosting.")
+        return redirect(url_for("studio_board"))
+
+    with db_connect() as conn:
+        episode = conn.execute(
+            """SELECT episodes.id, episodes.title, episodes.synopsis, channels.name AS channel_name
+               FROM episodes JOIN channels ON channels.id=episodes.channel_id
+               WHERE episodes.id=?""",
+            (episode_id,),
+        ).fetchone()
+        if not episode:
+            abort(404)
+        task_rows = conn.execute(
+            "SELECT role_key FROM tasks WHERE episode_id=?",
+            (episode_id,),
+        ).fetchall()
+        available_roles = {row["role_key"] for row in task_rows}
+        if not set(ROLE_KEYS).issubset(available_roles):
+            flash("Struktur task episode belum lengkap. Periksa sembilan divisi terlebih dahulu.")
+            return redirect(url_for("studio_board"))
+
+    prompt = build_head_producer_prompt(
+        episode["channel_name"], episode["title"], episode["synopsis"]
+    )
+    try:
+        response = requests.post(
+            "https://api.anthropic.com/v1/messages",
+            headers={
+                "x-api-key": api_key,
+                "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            },
+            json={
+                "model": os.getenv("CLAUDE_MODEL", "claude-haiku-5-5"),
+                "max_tokens": 2200,
+                "messages": [{"role": "user", "content": prompt}],
+            },
+            timeout=60,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        model_text = "\n".join(
+            part.get("text", "") for part in payload.get("content", [])
+            if part.get("type") == "text"
+        )
+        plan = parse_head_producer_plan(model_text)
+    except requests.RequestException:
+        app.logger.exception("Head Producer API request failed")
+        flash("Head Producer gagal dihubungi. Periksa koneksi API dan coba lagi pada jam produksi.")
+        return redirect(url_for("studio_board"))
+    except (ValueError, KeyError, TypeError):
+        app.logger.exception("Head Producer returned an invalid plan")
+        flash("Rencana Head Producer tidak lolos validasi. Tidak ada task yang diubah.")
+        return redirect(url_for("studio_board"))
+
+    with db_connect() as conn:
+        for role_key in ROLE_KEYS:
+            conn.execute(
+                "UPDATE tasks SET notes=?,updated_at=CURRENT_TIMESTAMP WHERE episode_id=? AND role_key=?",
+                (plan["tasks"][role_key], episode_id, role_key),
+            )
+        producer_notes = (
+            "Logline: " + plan["episode_logline"]
+            + "\\nArahan: " + plan["creative_direction"]
+            + "\\nPertanyaan Owner: " + ("; ".join(plan["owner_questions"]) or "Tidak ada")
+            + "\\nDependensi belum tersedia: " + ("; ".join(plan["blocked_capabilities"]) or "Tidak ada")
+        )
+        conn.execute(
+            "UPDATE tasks SET notes=? ,updated_at=CURRENT_TIMESTAMP WHERE episode_id=? AND role_key='head_producer'",
+            (producer_notes, episode_id),
+        )
+        conn.execute(
+            "INSERT INTO activity_logs(actor,action,entity_type,entity_id,details) VALUES ('head_producer','plan_generated','episode',?,?)",
+            (episode_id, "Rencana AI dibuat; seluruh task tetap menunggu eksekusi dan review."),
+        )
+    flash("Rencana Head Producer tersimpan untuk sembilan divisi. Belum ada video atau aset yang dianggap selesai.")
     return redirect(url_for("studio_board"))
 
 
