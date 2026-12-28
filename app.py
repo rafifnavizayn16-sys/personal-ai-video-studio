@@ -657,9 +657,11 @@ def master_references():
         if not upload or not upload.filename or not channel:
             abort(400, description="File atau channel tidak valid.")
         path = None
+        registered = False
         try:
             path, original, size = store_reference_upload(upload, MASTER_ASSET_DIR)
             item = register_master_asset(channel["id"], path, original, created_by="owner")
+            registered = True
             with db_connect() as conn:
                 conn.execute(
                     "INSERT INTO activity_logs(actor,action,entity_type,entity_id,details) VALUES ('owner','master_reference_uploaded','master_asset',?,?)",
@@ -667,14 +669,14 @@ def master_references():
                 )
             flash(f"Referensi tersimpan sebagai versi {item['version']} ({size} byte).")
         except ValueError as exc:
-            if path:
+            if path and not registered:
                 path.unlink(missing_ok=True)
             flash(str(exc))
         except Exception:
-            if path:
+            if path and not registered:
                 path.unlink(missing_ok=True)
             app.logger.exception("Master reference upload failed")
-            flash("Upload gagal. File dibersihkan; periksa database dan penyimpanan.")
+            flash("Upload gagal. File yang sudah terdaftar dipertahankan; periksa log audit.")
         return redirect(url_for("master_references"))
     with db_connect() as conn:
         channels = [dict(row) for row in conn.execute("SELECT id,slug,name FROM channels ORDER BY id")]
