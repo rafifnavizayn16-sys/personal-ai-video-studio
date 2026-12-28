@@ -1,3 +1,4 @@
+import json
 import re
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 import studio_db
 import app as studio_app
+from agent_orchestrator import ROLE_KEYS
 
 
 class ProductionWindowRouteTests(unittest.TestCase):
@@ -82,6 +84,52 @@ class ProductionWindowRouteTests(unittest.TestCase):
                 )
         self.assertEqual(response.status_code, 302)
         api_call.assert_not_called()
+
+
+    def test_head_producer_plan_saves_nine_role_instructions(self):
+        with studio_db.connect() as conn:
+            for role_key in ROLE_KEYS:
+                conn.execute(
+                    "INSERT OR IGNORE INTO tasks(episode_id,role_key,title,status) VALUES (?,?,?,'pending')",
+                    (self.episode_id, role_key, role_key),
+                )
+        plan = {
+            "episode_logline": "Razza belajar tentang makeup.",
+            "creative_direction": "Komedi ringan.",
+            "tasks": {key: f"Instruksi {key}" for key in ROLE_KEYS},
+            "owner_questions": [],
+            "blocked_capabilities": ["Render 3D belum tersedia"],
+        }
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"content": [{"type": "text", "text": json.dumps(plan)}]}
+
+        token = self._csrf()
+        with patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"}):
+            with patch.object(studio_app, "is_production_window", return_value=True):
+                with patch.object(studio_app.requests, "post", return_value=FakeResponse()):
+                    response = self.client.post(
+                        f"/studio/episodes/{self.episode_id}/generate-plan",
+                        data={"_csrf_token": token},
+                    )
+        self.assertEqual(response.status_code, 302)
+        with studio_db.connect() as conn:
+            saved = {
+                row["role_key"]: row["notes"]
+                for row in conn.execute(
+                    "SELECT role_key,notes FROM tasks WHERE episode_id=?",
+                    (self.episode_id,),
+                )
+            }
+            log = conn.execute(
+                "SELECT action FROM activity_logs WHERE entity_id=? AND action='plan_generated'",
+                (self.episode_id,),
+            ).fetchone()
+        self.assertIn("Logline:", saved["head_producer"])
+        self.assertEqual(saved["video_editor"], "Instruksi video_editor")
+        self.assertIsNotNone(log)
 
 
     def test_task_can_start_inside_wib_window(self):
