@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import studio_db
-from task_queue import enqueue_episode_tasks, list_episode_queue, queue_summary
+from task_queue import enqueue_episode_tasks, list_episode_queue, queue_summary, claim_next_task, finish_task
 
 
 class TaskQueueTests(unittest.TestCase):
@@ -40,6 +40,17 @@ class TaskQueueTests(unittest.TestCase):
         self.assertEqual(enqueue_episode_tasks(self.episode_id), 3)
         self.assertEqual(enqueue_episode_tasks(self.episode_id), 0)
         self.assertEqual(len(list_episode_queue(self.episode_id)), 3)
+
+    def test_worker_claims_one_task_and_saves_text_result(self):
+        enqueue_episode_tasks(self.episode_id)
+        claimed = claim_next_task("test-worker")
+        self.assertIsNotNone(claimed)
+        self.assertEqual(claimed["attempts"], 1)
+        finish_task(claimed["id"], "Dokumen hasil agen yang cukup panjang untuk memenuhi validasi.")
+        items = list_episode_queue(self.episode_id)
+        completed = [item for item in items if item["status"] == "completed"]
+        self.assertEqual(len(completed), 1)
+        self.assertEqual(queue_summary()["queued"], 2)
 
     def test_new_queue_items_are_not_claimed_or_marked_complete(self):
         enqueue_episode_tasks(self.episode_id)
