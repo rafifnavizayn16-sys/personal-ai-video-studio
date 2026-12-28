@@ -47,32 +47,71 @@ def list_episode_queue(episode_id):
 
 
 def claim_next_task(worker_id="studio-web"):
-    """Atomically claim one queued task; safe for concurrent workers."""
+    """Recover expired leases, then atomically claim one eligible task."""
     with connect() as conn:
         if DATABASE_URL:
+            conn.execute(
+                """UPDATE task_queue
+                   SET status=CASE WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END,
+                       last_error=CASE WHEN attempts < max_attempts
+                           THEN 'Worker lease expired; task returned to queue.'
+                           ELSE 'Worker lease expired after maximum attempts.' END,
+                       locked_until=NULL, worker_id=NULL, updated_at=CURRENT_TIMESTAMP
+                   WHERE status='running' AND locked_until<=CURRENT_TIMESTAMP"""
+            )
             row = conn.execute(
                 """UPDATE task_queue
                    SET status='running', attempts=attempts+1, worker_id=?,
                        locked_until=CURRENT_TIMESTAMP + INTERVAL '10 minutes',
                        updated_at=CURRENT_TIMESTAMP
                    WHERE id=(
-                       SELECT id FROM task_queue
-                       WHERE status='queued' AND available_at<=CURRENT_TIMESTAMP
-                       ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
+                       SELECT candidate.id FROM task_queue AS candidate
+                       WHERE candidate.status='queued'
+                         AND candidate.available_at<=CURRENT_TIMESTAMP
+                         AND (
+                           candidate.role_key <> 'qc_inspector'
+                           OR NOT EXISTS (
+                             SELECT 1 FROM task_queue AS prerequisite
+                             WHERE prerequisite.episode_id=candidate.episode_id
+                               AND prerequisite.role_key <> 'qc_inspector'
+                               AND prerequisite.status <> 'completed'
+                           )
+                         )
+                       ORDER BY candidate.id LIMIT 1 FOR UPDATE SKIP LOCKED
                    )
                    RETURNING id,task_id,episode_id,role_key,attempts""",
                 (worker_id,),
             ).fetchone()
         else:
+            conn.execute(
+                """UPDATE task_queue
+                   SET status=CASE WHEN attempts < max_attempts THEN 'queued' ELSE 'failed' END,
+                       last_error=CASE WHEN attempts < max_attempts
+                           THEN 'Worker lease expired; task returned to queue.'
+                           ELSE 'Worker lease expired after maximum attempts.' END,
+                       locked_until=NULL, worker_id=NULL, updated_at=CURRENT_TIMESTAMP
+                   WHERE status='running' AND locked_until IS NOT NULL
+                     AND locked_until<=datetime('now')"""
+            )
             row = conn.execute(
                 """UPDATE task_queue
                    SET status='running', attempts=attempts+1, worker_id=?,
                        locked_until=datetime('now','+10 minutes'),
                        updated_at=CURRENT_TIMESTAMP
                    WHERE id=(
-                       SELECT id FROM task_queue
-                       WHERE status='queued' AND available_at<=CURRENT_TIMESTAMP
-                       ORDER BY id LIMIT 1
+                       SELECT candidate.id FROM task_queue AS candidate
+                       WHERE candidate.status='queued'
+                         AND candidate.available_at<=CURRENT_TIMESTAMP
+                         AND (
+                           candidate.role_key <> 'qc_inspector'
+                           OR NOT EXISTS (
+                             SELECT 1 FROM task_queue AS prerequisite
+                             WHERE prerequisite.episode_id=candidate.episode_id
+                               AND prerequisite.role_key <> 'qc_inspector'
+                               AND prerequisite.status <> 'completed'
+                           )
+                         )
+                       ORDER BY candidate.id LIMIT 1
                    ) AND status='queued'
                    RETURNING id,task_id,episode_id,role_key,attempts""",
                 (worker_id,),
