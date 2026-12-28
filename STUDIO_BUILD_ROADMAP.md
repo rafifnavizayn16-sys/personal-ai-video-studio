@@ -40,7 +40,10 @@ This roadmap is the source of truth for turning the static preview into a usable
 - [x] Generate nine role-based workflow tasks per episode.
 - [x] Persist task status changes (pending, in progress, blocked, completed) and activity history.
 - [x] Record explicit Owner manual review/revision decisions; never label these as AI Head Producer approvals.
-- [ ] Add automated route tests for login protection, episode creation, task updates, and approval records.
+- [x] Add first Head Producer planning endpoint: produce a structured episode plan and role instructions for all nine divisions; save as task notes without falsely marking production complete.
+- [x] Enforce the WIB production window before requesting an AI production plan or starting a task.
+- [x] Add parser tests for valid JSON, missing divisions, and malformed responses.
+- [ ] Add automated route tests for episode creation, task updates, and approval records.
 - [ ] Deploy the backend before treating the board as usable from the public Pages dashboard.
 - Acceptance: Owner can create a Makeup Story episode and see each task and its real status after refresh/login.
 
@@ -51,7 +54,8 @@ This roadmap is the source of truth for turning the static preview into a usable
 - Acceptance: worker actions cannot alter or delete the master reference; all derived outputs are traceable.
 
 ### Phase 05 — AI-assisted production
-- Connect a Head Producer workflow for story proposals, scripts, scheduling, and task assignment.
+- [x] Connect a first Head Producer planning workflow that creates a structured episode plan and instructions for each division.
+- [ ] Extend the Head Producer into a durable queue coordinator for story proposals, scripts, scheduling, task assignment, retries, and progress reporting.
 - Add research/storyboard support with source records.
 - Add visual video analysis only through a capable vision service; do not pretend filename/brief analysis is visual inspection.
 - Add editing and FFmpeg jobs with reviewable outputs.
@@ -72,4 +76,4 @@ This roadmap is the source of truth for turning the static preview into a usable
 
 ## Immediate next implementation
 
-Phase 02 schema and basic access-control tests are implemented in CI; logout now uses authenticated POST + CSRF. Backend deployment remains blocked on selecting persistent storage and configuring host secrets. Phase 03 operations-board route tests are still pending. Do not connect the public Pages preview directly to secrets or private media.
+Phase 02 schema and basic access-control tests are implemented in CI; logout now uses authenticated POST + CSRF. Backend deployment remains blocked on selecting persistent storage and configuring host secrets. Phase 03 now includes the first structured Head Producer planning step; full autonomous worker execution and operations-board route tests remain pending. Do not connect the public Pages preview directly to secrets or private media.
