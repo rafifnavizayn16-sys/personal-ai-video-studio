@@ -50,7 +50,7 @@ This roadmap is the source of truth for the Personal AI Video Studio. A GitHub P
 - [x] Add durable idempotent task queue, one-task manual worker, bounded retries, and worker lease recovery.
 - [x] Hold QC until all eight non-QC role tasks for the episode are completed.
 - [x] Add route and queue tests for schedule gating, worker execution, retries, lease recovery, and QC dependencies.
-- [ ] Add a clear Owner-facing review flow for QC results and Head Producer internal ACC.
+- [x] Add an Owner-facing episode review form for manual ACC or revision decisions with audit logging. (QC-result evidence and automatic internal ACC gating remain future work.)
 - Acceptance: Owner can create a Makeup Story episode, execute text planning tasks, and inspect status/results after refresh.
 
 ### Phase 04 — Reference and media handling
@@ -83,4 +83,4 @@ This roadmap is the source of truth for the Personal AI Video Studio. A GitHub P
 
 ## Immediate next implementation
 
-Finish and verify the backend tests for queue scheduling, QC dependency gating, and expired worker recovery. Then configure Render and Neon securely. Do not treat the studio as deployed, always-on, or fully autonomous until a live deployment, persistent database, and a real background runner have all been verified.
+Proceed with Phase 04 without introducing a paid storage dependency: define and test reference/media metadata, upload validation, checksum recording, and immutable master-reference versioning. Keep actual media bytes temporary until a durable storage provider is deliberately selected. Render deployment remains paused by the Owner; do not configure billing, deploy, or claim online availability. Do not treat the studio as always-on or fully autonomous until a live deployment, persistent database, and a real background runner have all been verified.
