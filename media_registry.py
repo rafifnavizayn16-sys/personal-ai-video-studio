@@ -16,8 +16,11 @@ def sha256_file(path, chunk_size=1024 * 1024):
 
 def register_master_asset(channel_id, file_path, original_filename, created_by="owner"):
     """Register an already-stored master file as a new immutable version."""
-    path = Path(file_path).resolve(strict=True)
-    if not path.is_file() or path.is_symlink():
+    supplied_path = Path(file_path)
+    if supplied_path.is_symlink():
+        raise ValueError("Referensi master tidak boleh berupa symbolic link.")
+    path = supplied_path.resolve(strict=True)
+    if not path.is_file():
         raise ValueError("Referensi master harus berupa file reguler.")
     filename = secure_filename(original_filename or path.name)
     if not filename:
