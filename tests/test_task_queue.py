@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import studio_db
-from task_queue import enqueue_episode_tasks, list_episode_queue, queue_summary, claim_next_task, finish_task
+from task_queue import enqueue_episode_tasks, list_episode_queue, queue_summary, claim_next_task, finish_task, fail_task, retry_failed_task
 
 
 class TaskQueueTests(unittest.TestCase):
@@ -51,6 +51,14 @@ class TaskQueueTests(unittest.TestCase):
         completed = [item for item in items if item["status"] == "completed"]
         self.assertEqual(len(completed), 1)
         self.assertEqual(queue_summary()["queued"], 2)
+
+    def test_failed_task_can_be_retried_within_attempt_limit(self):
+        enqueue_episode_tasks(self.episode_id)
+        claimed = claim_next_task("test-worker")
+        fail_task(claimed["id"], "temporary failure")
+        self.assertTrue(retry_failed_task(claimed["id"]))
+        item = next(item for item in list_episode_queue(self.episode_id) if item["id"] == claimed["id"])
+        self.assertEqual(item["status"], "queued")
 
     def test_new_queue_items_are_not_claimed_or_marked_complete(self):
         enqueue_episode_tasks(self.episode_id)
