@@ -23,7 +23,7 @@ The current application is an early prototype, not yet the complete multi-agent 
 - Upload one raw video (MP4, MOV, MKV, WEBM; max 500 MB).
 - Claude creates a checklist and caption/hashtag suggestions from the brief and filename.
 - The Owner can request a structured Head Producer plan for an episode; it fills task instructions for all nine divisions and records unresolved questions/dependencies.
-- After a valid plan is saved, the nine role tasks are added idempotently to a persistent SQLite/Neon queue. The Owner can run one queued role agent at a time during the WIB production window; each agent produces a reviewable text document, records its result, and supports bounded retries. Queue status `queued` means waiting; `completed` means the text document was generated, not that a video/3D/voice asset was produced.
+- After a valid plan is saved, the nine role tasks are added idempotently to a persistent SQLite/Neon queue. The Owner can run one queued role agent at a time during the WIB production window; each agent produces a reviewable text document, records its result, and supports bounded retries. QC is held until all eight other role tasks for that episode are completed. A worker lease expires after 10 minutes; the next claim recovers expired work, retrying within the attempt limit and failing it after the limit. Queue status `queued` means waiting; `completed` means the text document was generated, not that a video/3D/voice asset was produced.
 - FFmpeg converts the video to 9:16 (1080x1920).
 - Preview and download.
 
