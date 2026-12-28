@@ -6,6 +6,7 @@ on:
     paths:
       - "app.py"
       - "studio_db.py"
+      - "requirements.txt"
       - "tests/**"
       - ".github/workflows/backend-tests.yml"
   pull_request:
