@@ -12,6 +12,8 @@ on:
       - "media_registry.py"
       - "master_asset_upload.py"
       - "requirements.txt"
+      - "Dockerfile"
+      - "render.yaml"
       - "tests/**"
       - ".github/workflows/backend-tests.yml"
   pull_request:
@@ -22,12 +24,30 @@ on:
       - "task_queue.py"
       - "agent_worker.py"
       - "studio_db.py"
+      - "Dockerfile"
+      - "render.yaml"
       - "tests/**"
       - ".github/workflows/backend-tests.yml"
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/studio_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: studio_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d studio_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,3 +59,5 @@ jobs:
         run: python -m py_compile app.py studio_db.py agent_orchestrator.py task_queue.py agent_worker.py media_registry.py master_asset_upload.py
       - name: Run database tests
         run: python -m unittest discover -s tests -v
+      - name: Build deployment Docker image
+        run: docker build --tag personal-ai-video-studio:test .
