@@ -1,110 +1,86 @@
-"""SQLite foundation for Personal AI Video Studio."""
+"""SQLite development and Neon PostgreSQL database adapter."""
 import os
 import sqlite3
 from pathlib import Path
 
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DATA_DIR = Path(os.getenv("DATA_DIR", Path(__file__).resolve().parent / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "studio.sqlite3"
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS schema_migrations (
- version INTEGER PRIMARY KEY,
- applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS channels (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- slug TEXT NOT NULL UNIQUE,
- name TEXT NOT NULL,
- status TEXT NOT NULL DEFAULT 'planned',
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS characters (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- channel_id INTEGER REFERENCES channels(id),
- name TEXT NOT NULL,
- description TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
- UNIQUE(channel_id, name)
-);
-CREATE TABLE IF NOT EXISTS episodes (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- channel_id INTEGER NOT NULL REFERENCES channels(id),
- title TEXT NOT NULL,
- synopsis TEXT NOT NULL DEFAULT '',
- status TEXT NOT NULL DEFAULT 'proposal',
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
- updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS tasks (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
- role_key TEXT NOT NULL,
- title TEXT NOT NULL,
- status TEXT NOT NULL DEFAULT 'pending',
- output_path TEXT,
- notes TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
- updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS approvals (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
- stage TEXT NOT NULL,
- decision TEXT NOT NULL,
- decided_by TEXT NOT NULL,
- notes TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS activity_logs (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- actor TEXT NOT NULL,
- action TEXT NOT NULL,
- entity_type TEXT NOT NULL,
- entity_id INTEGER,
- details TEXT NOT NULL DEFAULT '',
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS master_assets (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- channel_id INTEGER REFERENCES channels(id),
- filename TEXT NOT NULL,
- storage_path TEXT NOT NULL,
- sha256 TEXT NOT NULL,
- version INTEGER NOT NULL,
- created_by TEXT NOT NULL DEFAULT 'owner',
- created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
- UNIQUE(channel_id, filename, version)
-);
-CREATE TRIGGER IF NOT EXISTS master_assets_no_update
-BEFORE UPDATE ON master_assets
-BEGIN
- SELECT RAISE(ABORT, 'Master references are immutable; create a new version.');
-END;
-CREATE TRIGGER IF NOT EXISTS master_assets_no_delete
-BEFORE DELETE ON master_assets
-BEGIN
- SELECT RAISE(ABORT, 'Master references cannot be deleted.');
-END;
+SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS channels (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS characters (id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id INTEGER REFERENCES channels(id), name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(channel_id,name));
+CREATE TABLE IF NOT EXISTS episodes (id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id INTEGER NOT NULL REFERENCES channels(id), title TEXT NOT NULL, synopsis TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'proposal', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE, role_key TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', output_path TEXT, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS approvals (id INTEGER PRIMARY KEY AUTOINCREMENT, episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE, stage TEXT NOT NULL, decision TEXT NOT NULL, decided_by TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS activity_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id INTEGER, details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS master_assets (id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id INTEGER REFERENCES channels(id), filename TEXT NOT NULL, storage_path TEXT NOT NULL, sha256 TEXT NOT NULL, version INTEGER NOT NULL, created_by TEXT NOT NULL DEFAULT 'owner', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(channel_id,filename,version));
+CREATE TRIGGER IF NOT EXISTS master_assets_no_update BEFORE UPDATE ON master_assets BEGIN SELECT RAISE(ABORT,'Master references are immutable; create a new version.'); END;
+CREATE TRIGGER IF NOT EXISTS master_assets_no_delete BEFORE DELETE ON master_assets BEGIN SELECT RAISE(ABORT,'Master references cannot be deleted.'); END;
 CREATE INDEX IF NOT EXISTS idx_episodes_channel ON episodes(channel_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_episode ON tasks(episode_id);
 CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at);
 """
 
+POSTGRES_SCHEMA = [
+"CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+"CREATE TABLE IF NOT EXISTS channels (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned', created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+"CREATE TABLE IF NOT EXISTS characters (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, channel_id BIGINT REFERENCES channels(id), name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(channel_id,name))",
+"CREATE TABLE IF NOT EXISTS episodes (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, channel_id BIGINT NOT NULL REFERENCES channels(id), title TEXT NOT NULL, synopsis TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'proposal', created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+"CREATE TABLE IF NOT EXISTS tasks (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, episode_id BIGINT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE, role_key TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', output_path TEXT, notes TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+"CREATE TABLE IF NOT EXISTS approvals (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, episode_id BIGINT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE, stage TEXT NOT NULL, decision TEXT NOT NULL, decided_by TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+"CREATE TABLE IF NOT EXISTS activity_logs (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, actor TEXT NOT NULL, action TEXT NOT NULL, entity_type TEXT NOT NULL, entity_id BIGINT, details TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+"CREATE TABLE IF NOT EXISTS master_assets (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, channel_id BIGINT REFERENCES channels(id), filename TEXT NOT NULL, storage_path TEXT NOT NULL, sha256 TEXT NOT NULL, version INTEGER NOT NULL, created_by TEXT NOT NULL DEFAULT 'owner', created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(channel_id,filename,version))",
+"CREATE OR REPLACE FUNCTION prevent_master_asset_mutation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'Master references are immutable; create a new version.'; END; $$",
+"DROP TRIGGER IF EXISTS master_assets_no_update ON master_assets",
+"CREATE TRIGGER master_assets_no_update BEFORE UPDATE ON master_assets FOR EACH ROW EXECUTE FUNCTION prevent_master_asset_mutation()",
+"DROP TRIGGER IF EXISTS master_assets_no_delete ON master_assets",
+"CREATE TRIGGER master_assets_no_delete BEFORE DELETE ON master_assets FOR EACH ROW EXECUTE FUNCTION prevent_master_asset_mutation()",
+"CREATE INDEX IF NOT EXISTS idx_episodes_channel ON episodes(channel_id)",
+"CREATE INDEX IF NOT EXISTS idx_tasks_episode ON tasks(episode_id)",
+"CREATE INDEX IF NOT EXISTS idx_activity_created ON activity_logs(created_at)"
+]
+
 def connect():
- conn = sqlite3.connect(DB_PATH, timeout=15)
- conn.row_factory = sqlite3.Row
- conn.execute("PRAGMA foreign_keys = ON")
- conn.execute("PRAGMA journal_mode = WAL")
- return conn
+    if DATABASE_URL:
+        try:
+            import psycopg
+            from psycopg.rows import dict_row
+        except ImportError as exc:
+            raise RuntimeError("PostgreSQL driver missing; install requirements.txt") from exc
+        return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+    conn = sqlite3.connect(DB_PATH, timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    return conn
 
 def init_db():
- with connect() as conn:
-  conn.executescript(SCHEMA)
-  conn.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)")
-  conn.execute("INSERT OR IGNORE INTO channels(slug,name,status) VALUES ('makeup-story','Makeup Story','active')")
-  conn.execute("INSERT OR IGNORE INTO channels(slug,name,status) VALUES ('sang-misteri','Sang Misteri','separate')")
-  conn.execute("INSERT OR IGNORE INTO channels(slug,name,status) VALUES ('doctor-stories','Doctor Stories','planned')")
-  channel = conn.execute("SELECT id FROM channels WHERE slug='makeup-story'").fetchone()
-  for name in ('Razza','Tio','Tania'):
-   conn.execute("INSERT OR IGNORE INTO characters(channel_id,name) VALUES (?,?)",(channel['id'],name))
+    if DATABASE_URL:
+        import psycopg
+        with connect() as conn:
+            for statement in POSTGRES_SCHEMA:
+                conn.execute(statement)
+            conn.execute("INSERT INTO schema_migrations(version) VALUES (%s) ON CONFLICT DO NOTHING", (1,))
+            seeds = [
+                ("makeup-story","Makeup Story","active"),
+                ("sang-misteri","Sang Misteri","separate"),
+                ("doctor-stories","Doctor Stories","planned"),
+            ]
+            for seed in seeds:
+                conn.execute("INSERT INTO channels(slug,name,status) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING", seed)
+            channel = conn.execute("SELECT id FROM channels WHERE slug=%s", ("makeup-story",)).fetchone()
+            for name in ("Razza","Tio","Tania"):
+                conn.execute("INSERT INTO characters(channel_id,name) VALUES (%s,%s) ON CONFLICT DO NOTHING", (channel["id"],name))
+    else:
+        with connect() as conn:
+            conn.executescript(SQLITE_SCHEMA)
+            conn.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)")
+            conn.execute("INSERT OR IGNORE INTO channels(slug,name,status) VALUES ('makeup-story','Makeup Story','active')")
+            conn.execute("INSERT OR IGNORE INTO channels(slug,name,status) VALUES ('sang-misteri','Sang Misteri','separate')")
+            conn.execute("INSERT OR IGNORE INTO channels(slug,name,status) VALUES ('doctor-stories','Doctor Stories','planned')")
+            channel = conn.execute("SELECT id FROM channels WHERE slug='makeup-story'").fetchone()
+            for name in ("Razza","Tio","Tania"):
+                conn.execute("INSERT OR IGNORE INTO characters(channel_id,name) VALUES (?,?)", (channel["id"],name))
