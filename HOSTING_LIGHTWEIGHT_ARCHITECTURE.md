@@ -14,13 +14,13 @@ Keep the Render web service responsive and within free-tier limits. The web proc
 
 ## Workload rules
 
-1. Upload large media directly to R2 using short-lived signed upload URLs; the Flask process should not proxy large files.
-2. Store only object keys, checksums, versions, sizes, and status in PostgreSQL.
-3. Enqueue work as a small database record. Never run FFmpeg or an AI provider call inside a normal Flask request.
-4. Process one heavy job at a time initially. Add concurrency only after measuring memory, CPU, and provider limits.
-5. Use temporary local disk only while a runner is processing a job. Upload finished outputs to R2, then clean temporary files.
-6. Keep master reference objects immutable. A new reference must be a new version with a new object key.
-7. Use retry limits, timeouts, job leases, and checkpoints so interrupted work can resume safely.
+1. Initial deployment deliberately skips R2; Render local disk is temporary and may be cleared on restart/redeploy.
+2. Neon stores durable project/task/approval records, not video bytes.
+3. Raw upload files are deleted after processing; stale upload files are cleaned after 24 hours.
+4. Generated preview/output files are disposable and cleaned after 7 days; users must download final files before expiry.
+5. Cleanup runs at startup/first request and at most every 6 hours while the Render service is awake. Render Free sleep means cleanup is not guaranteed at an exact minute.
+6. Never store master assets or long-term archives on Render local disk. Master assets need a separate durable storage decision before production use.
+7. Keep FFmpeg and AI work short, time-limited, and do not run long jobs inside normal Flask requests.
 8. Keep logs concise and avoid storing large media payloads in logs or database rows.
 
 ## Operating window
