@@ -236,7 +236,7 @@ def studio_board():
         </article>
       {% endfor %}{% else %}<p class="muted">Task akan muncul setelah episode dibuat.</p>{% endif %}
     </section>
-    <p><a href="{{ url_for('home') }}">Kembali ke workspace upload</a></p>
+    <p><a href="{{ url_for('master_references') }}">Kelola Master References</a> · <a href="{{ url_for('home') }}">Kembali ke workspace upload</a></p>
     """, csrf=csrf_token(), episodes=episodes, tasks=tasks, queue_items=queue_items,
        queue_counts=queue_summary(), channels=[dict(row) for row in db_channels()],
        statuses=["pending","in_progress","blocked","completed"])
