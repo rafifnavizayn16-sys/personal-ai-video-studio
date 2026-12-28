@@ -643,5 +643,60 @@ def download(filename):
 def too_large(_error):
     return "File terlalu besar. Batas upload 500 MB.", 413
 
+MASTER_ASSET_DIR = DATA_DIR / "master_assets"
+
+@app.route("/studio/references", methods=["GET", "POST"])
+@login_required
+def master_references():
+    if request.method == "POST":
+        validate_csrf()
+        upload = request.files.get("reference")
+        slug = request.form.get("channel_slug", "").strip()
+        with db_connect() as conn:
+            channel = conn.execute("SELECT id FROM channels WHERE slug=?", (slug,)).fetchone()
+        if not upload or not upload.filename or not channel:
+            abort(400, description="File atau channel tidak valid.")
+        path = None
+        try:
+            path, original, size = store_reference_upload(upload, MASTER_ASSET_DIR)
+            item = register_master_asset(channel["id"], path, original, created_by="owner")
+            with db_connect() as conn:
+                conn.execute(
+                    "INSERT INTO activity_logs(actor,action,entity_type,entity_id,details) VALUES ('owner','master_reference_uploaded','master_asset',?,?)",
+                    (item["id"], f"{slug}:{original}:v{item['version']}:{item['sha256']}"),
+                )
+            flash(f"Referensi tersimpan sebagai versi {item['version']} ({size} byte).")
+        except ValueError as exc:
+            if path:
+                path.unlink(missing_ok=True)
+            flash(str(exc))
+        except Exception:
+            if path:
+                path.unlink(missing_ok=True)
+            app.logger.exception("Master reference upload failed")
+            flash("Upload gagal. File dibersihkan; periksa database dan penyimpanan.")
+        return redirect(url_for("master_references"))
+    with db_connect() as conn:
+        channels = [dict(row) for row in conn.execute("SELECT id,slug,name FROM channels ORDER BY id")]
+        assets = [dict(row) for row in conn.execute(
+            "SELECT master_assets.id,master_assets.filename,master_assets.version,master_assets.sha256,master_assets.created_at,channels.name AS channel_name FROM master_assets LEFT JOIN channels ON channels.id=master_assets.channel_id ORDER BY master_assets.id DESC LIMIT 100"
+        )]
+    body = """
+    <section class="panel"><h2>Master References — Owner</h2>
+    <p class="muted">Upload khusus Owner. File master bersifat immutable; upload ulang membuat versi baru.</p>
+    <form method="post" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf_token" value="{{ csrf }}">
+    <label>Channel</label><select name="channel_slug" required>{% for c in channels %}<option value="{{ c.slug }}">{{ c.name }}</option>{% endfor %}</select>
+    <label>File referensi (maks. 50 MB)</label><input type="file" name="reference" accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.md,.mp4,.mov,.webm,.wav,.mp3" required>
+    <p class="muted">Format gambar, PDF, teks, video, dan audio. File tidak masuk ke GitHub.</p><button type="submit">Simpan referensi master</button></form></section>
+    <section class="panel"><h2>Riwayat referensi</h2>{% for a in assets %}
+    <article style="border-top:1px solid #333;padding:12px 0"><strong>{{ a.filename }}</strong>
+    <div class="muted">{{ a.channel_name or 'Channel tidak diketahui' }} · v{{ a.version }} · {{ a.created_at }}</div>
+    <div class="muted">SHA-256: {{ a.sha256 }}</div></article>{% else %}<p class="muted">Belum ada referensi.</p>{% endfor %}</section>
+    <p><a href="{{ url_for('studio_board') }}">Kembali ke Studio Operations</a></p>
+    """
+    return page(body, csrf=csrf_token(), channels=channels, assets=assets)
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.getenv("PORT", "10000")))
