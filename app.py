@@ -198,7 +198,7 @@ def studio_board():
       {% endfor %}{% else %}<p class="muted">Belum ada episode. Buat episode pertama di atas.</p>{% endif %}
     </section>
     <section class="panel"><h2>Antrean produksi</h2>
-      <p class="muted">Antrean tersimpan di database. Status queued berarti menunggu worker; belum ada pekerjaan yang diklaim atau dieksekusi.</p>
+      <p class="muted">Antrean tersimpan di database. Worker berjalan satu task per klik dan hanya pada jam produksi WIB. QC otomatis menunggu sampai delapan divisi lain selesai. Task worker yang terhenti dapat dipulihkan setelah lease 10 menit kedaluwarsa.</p>
       <p class="muted">Queued: {{ queue_counts.get('queued', 0) }} · Running: {{ queue_counts.get('running', 0) }} · Dokumen agen selesai: {{ queue_counts.get('completed', 0) }} · Gagal: {{ queue_counts.get('failed', 0) }}</p>
       <form method="post" action="{{ url_for('run_next_queued_task') }}">
         <input type="hidden" name="_csrf_token" value="{{ csrf }}">
