@@ -9,7 +9,7 @@ from studio_db import connect as db_connect, init_db
 from work_schedule import is_production_window
 from media_cleanup import cleanup_media
 from agent_orchestrator import build_head_producer_prompt, parse_head_producer_plan, ROLE_KEYS, ROLE_LABELS
-from task_queue import enqueue_episode_tasks, queue_summary, list_episode_queue, claim_next_task, finish_task, fail_task
+from task_queue import enqueue_episode_tasks, queue_summary, list_episode_queue, claim_next_task, finish_task, fail_task, retry_failed_task
 from agent_worker import build_role_worker_prompt, validate_role_result
 from pathlib import Path
 from functools import wraps
@@ -209,6 +209,12 @@ def studio_board():
           <strong>{{ q.role_key }}</strong><div class="muted">{{ q.episode_title }} · {{ q.status }} · percobaan {{ q.attempts }}</div>
           {% if q.last_error %}<p class="muted">{{ q.last_error }}</p>{% endif %}
           {% if q.result %}<details><summary>Lihat dokumen hasil agen</summary><pre>{{ q.result }}</pre></details>{% endif %}
+          {% if q.status == 'failed' and q.attempts < 3 %}
+            <form method="post" action="{{ url_for('retry_queued_task', queue_id=q.id) }}">
+              <input type="hidden" name="_csrf_token" value="{{ csrf }}">
+              <button class="secondary" type="submit">Masukkan ulang antrean</button>
+            </form>
+          {% endif %}
         </article>
       {% endfor %}{% else %}<p class="muted">Belum ada task yang masuk antrean.</p>{% endif %}
     </section>
@@ -356,6 +362,20 @@ def generate_episode_plan(episode_id):
         )
     queued_count = enqueue_episode_tasks(episode_id)
     flash(f"Rencana Head Producer tersimpan. {queued_count} task masuk antrean untuk worker. Antrean belum dieksekusi dan belum menghasilkan video atau aset.")
+    return redirect(url_for("studio_board"))
+
+
+@app.post("/studio/queue/<int:queue_id>/retry")
+@login_required
+def retry_queued_task(queue_id):
+    validate_csrf()
+    if not is_production_window():
+        flash("Pengaturan antrean tersedia saat jam produksi 19.00–10.00 WIB.")
+        return redirect(url_for("studio_board"))
+    if retry_failed_task(queue_id):
+        flash("Task dimasukkan kembali ke antrean.")
+    else:
+        flash("Task tidak dapat dicoba ulang: mungkin bukan gagal atau batas percobaan sudah tercapai.")
     return redirect(url_for("studio_board"))
 
 
