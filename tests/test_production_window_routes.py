@@ -72,6 +72,18 @@ class ProductionWindowRouteTests(unittest.TestCase):
             ).fetchone()
         self.assertEqual(task["status"], "pending")
 
+    def test_head_producer_plan_is_blocked_outside_wib_window(self):
+        token = self._csrf()
+        with patch.object(studio_app, "is_production_window", return_value=False):
+            with patch.object(studio_app.requests, "post") as api_call:
+                response = self.client.post(
+                    f"/studio/episodes/{self.episode_id}/generate-plan",
+                    data={"_csrf_token": token},
+                )
+        self.assertEqual(response.status_code, 302)
+        api_call.assert_not_called()
+
+
     def test_task_can_start_inside_wib_window(self):
         token = self._csrf()
         with patch.object(studio_app, "is_production_window", return_value=True):
