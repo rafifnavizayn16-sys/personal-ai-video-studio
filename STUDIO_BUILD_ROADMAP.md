@@ -35,9 +35,13 @@ This roadmap is the source of truth for turning the static preview into a usable
 - Acceptance: Owner can sign in; data survives app restarts; unauthenticated requests cannot read private records.
 
 ### Phase 03 — Studio operations workspace
-- Persist channels, characters, episodes, tasks, assignments, task status, approvals, and activity history.
-- Provide a real production board: proposal → script → storyboard → assets → edit → QC → Head Producer ACC → Owner review → Draft-ready.
-- Display blocked/manual tasks honestly.
+- [x] Add authenticated Flask operations board at `/studio`.
+- [x] Create episodes for the selected channel and persist synopsis/status.
+- [x] Generate nine role-based workflow tasks per episode.
+- [x] Persist task status changes (pending, in progress, blocked, completed) and activity history.
+- [x] Record explicit Owner manual review/revision decisions; never label these as AI Head Producer approvals.
+- [ ] Add automated route tests for login protection, episode creation, task updates, and approval records.
+- [ ] Deploy the backend before treating the board as usable from the public Pages dashboard.
 - Acceptance: Owner can create a Makeup Story episode and see each task and its real status after refresh/login.
 
 ### Phase 04 — Reference and media handling
@@ -68,4 +72,4 @@ This roadmap is the source of truth for turning the static preview into a usable
 
 ## Immediate next implementation
 
-Phase 02 is underway: SQLite schema and the authenticated overview API have been added. Next, add automated tests and complete the security review, then deploy the Flask backend to a private host with persistent storage and environment secrets. Do not connect the public Pages preview directly to secrets or private media.
+Phase 02 database tests pass. The Flask operations board for Phase 03 has been added, but it still needs route tests and private backend deployment. Do not connect the public Pages preview directly to secrets or private media.
