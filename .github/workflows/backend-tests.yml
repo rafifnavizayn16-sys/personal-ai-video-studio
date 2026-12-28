@@ -9,6 +9,8 @@ on:
       - "task_queue.py"
       - "agent_worker.py"
       - "studio_db.py"
+      - "media_registry.py"
+      - "master_asset_upload.py"
       - "requirements.txt"
       - "tests/**"
       - ".github/workflows/backend-tests.yml"
