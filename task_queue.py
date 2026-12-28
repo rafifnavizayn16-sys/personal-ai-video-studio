@@ -98,3 +98,15 @@ def fail_task(queue_id, error):
                WHERE id=? AND status='running'""",
             ((error or "Worker gagal")[:1000], queue_id),
         )
+
+
+
+def retry_failed_task(queue_id):
+    with connect() as conn:
+        cur = conn.execute(
+            """UPDATE task_queue SET status='queued',last_error='',available_at=CURRENT_TIMESTAMP,
+               updated_at=CURRENT_TIMESTAMP
+               WHERE id=? AND status='failed' AND attempts < max_attempts""",
+            (queue_id,),
+        )
+        return cur.rowcount == 1
