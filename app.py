@@ -389,6 +389,7 @@ def home():
     {% if result.video %}<h2>3. Preview hasil FFmpeg</h2><video controls playsinline src="{{ url_for('media', filename=result.video) }}"></video>
     <div class="row"><a class="btn" href="{{ url_for('download', filename=result.video) }}">Unduh video</a>
     <span class="muted">Periksa hasil secara manual sebelum digunakan atau diunggah.</span></div>{% endif %}</section>{% endif %}
+    <section class="panel"><h2>Studio Operations</h2><p class="muted">Kelola episode, pembagian task, status kerja, dan catatan review Owner.</p><a class="btn" href="{{ url_for('studio_board') }}">Buka Studio Operations Board</a></section>
     <section class="panel"><h2>Alur kerja</h2><p class="muted">Upload brief + video → Claude membuat checklist dari brief → FFmpeg membuat versi 9:16 → kamu preview dan memutuskan sendiri apakah sudah layak. Aplikasi ini belum menilai isi visual, memilih momen terbaik, atau mengunggah ke Instagram.</p></section>
     """, result=result, csrf=csrf_token())
 
