@@ -65,13 +65,9 @@ class TaskQueueTests(unittest.TestCase):
         first = claim_next_task("test-worker")
         finish_task(first["id"], "Hasil divisi pertama cukup panjang untuk validasi.")
         second = claim_next_task("test-worker")
-        finish_task(second["id"], "Hasil divisi kedua cukup panjang untuk validasi.")
+        self.assertEqual(second["role_key"], "video_editor")
         self.assertIsNone(claim_next_task("test-worker"))
-        with studio_db.connect() as conn:
-            conn.execute(
-                "UPDATE task_queue SET status='completed',result=? WHERE episode_id=? AND role_key='video_editor'",
-                ("Hasil video editor yang sudah selesai dan dapat ditinjau.", self.episode_id),
-            )
+        finish_task(second["id"], "Hasil divisi kedua cukup panjang untuk validasi.")
         qc = claim_next_task("test-worker")
         self.assertIsNotNone(qc)
         self.assertEqual(qc["role_key"], "qc_inspector")
