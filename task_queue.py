@@ -58,7 +58,7 @@ def claim_next_task(worker_id="studio-web"):
                    WHERE id=(
                        SELECT id FROM task_queue
                        WHERE status='queued' AND available_at<=CURRENT_TIMESTAMP
-                       ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1
+                       ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED
                    )
                    RETURNING id,task_id,episode_id,role_key,attempts""",
                 (worker_id,),
