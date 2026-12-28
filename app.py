@@ -108,9 +108,9 @@ def studio_overview():
                ORDER BY characters.id"""
         )]
         counts = {
-            "episodes": conn.execute("SELECT COUNT(*) FROM episodes").fetchone()[0],
-            "tasks": conn.execute("SELECT COUNT(*) FROM tasks").fetchone()[0],
-            "approvals": conn.execute("SELECT COUNT(*) FROM approvals").fetchone()[0],
+            "episodes": conn.execute("SELECT COUNT(*) AS count FROM episodes").fetchone()["count"],
+            "tasks": conn.execute("SELECT COUNT(*) AS count FROM tasks").fetchone()["count"],
+            "approvals": conn.execute("SELECT COUNT(*) AS count FROM approvals").fetchone()["count"],
         }
     return {"channels": channels, "characters": characters, "counts": counts}
 
@@ -135,7 +135,7 @@ def studio_board():
     with db_connect() as conn:
         episodes = [dict(row) for row in conn.execute(
             """SELECT episodes.*, channels.name AS channel_name,
-                      (SELECT COUNT(*) FROM tasks WHERE tasks.episode_id=episodes.id) AS task_count
+                      (SELECT COUNT(*) AS count FROM tasks WHERE tasks.episode_id=episodes.id) AS task_count
                FROM episodes JOIN channels ON channels.id=episodes.channel_id
                ORDER BY episodes.updated_at DESC, episodes.id DESC"""
         )]
@@ -212,10 +212,10 @@ def create_episode():
         if not channel:
             abort(400, description="Channel tidak ditemukan.")
         cur = conn.execute(
-            "INSERT INTO episodes(channel_id,title,synopsis,status) VALUES (?,?,?,'proposal')",
+            "INSERT INTO episodes(channel_id,title,synopsis,status) VALUES (?,?,?,'proposal') RETURNING id",
             (channel["id"], title, synopsis),
         )
-        episode_id = cur.lastrowid
+        episode_id = cur.fetchone()["id"]
         conn.executemany(
             "INSERT INTO tasks(episode_id,role_key,title,status) VALUES (?,?,?,'pending')",
             [(episode_id, key, role) for key, role in WORKFLOW_TASKS],
