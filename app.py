@@ -2,12 +2,14 @@ import os
 import re
 import uuid
 import json
+import hmac
+import secrets
 import subprocess
 from pathlib import Path
 from functools import wraps
 
 import requests
-from flask import Flask, request, redirect, url_for, session, send_from_directory, render_template_string, flash
+from flask import Flask, request, redirect, url_for, session, send_from_directory, render_template_string, flash, abort
 from werkzeug.utils import secure_filename
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -18,8 +20,14 @@ for folder in (UPLOAD_DIR, OUTPUT_DIR):
     folder.mkdir(parents=True, exist_ok=True)
 
 app = Flask(__name__)
-app.secret_key = os.getenv("SECRET_KEY", "dev-only-change-this-before-deploy")
-app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024
+app.secret_key = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+app.config.update(
+    MAX_CONTENT_LENGTH=500 * 1024 * 1024,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "true").lower() == "true",
+)
+
 ALLOWED = {".mp4", ".mov", ".mkv", ".webm"}
 
 PAGE = """
@@ -46,6 +54,21 @@ a{color:var(--gold)}.logout{font-size:13px}.hidden{display:none}
 def page(body, **kwargs):
     return render_template_string(PAGE, body=render_template_string(body, **kwargs), logged=session.get("logged_in", False))
 
+def csrf_token():
+    token = session.get("_csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session["_csrf_token"] = token
+    return token
+
+
+def validate_csrf():
+    expected = session.get("_csrf_token", "")
+    supplied = request.form.get("_csrf_token", "")
+    if not expected or not supplied or not hmac.compare_digest(expected, supplied):
+        abort(400, description="Permintaan tidak valid. Muat ulang halaman lalu coba lagi.")
+
+
 def login_required(fn):
     @wraps(fn)
     def wrapper(*args, **kwargs):
@@ -61,10 +84,11 @@ def health():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
+        validate_csrf()
         expected = os.getenv("APP_PASSWORD")
         if not expected:
             flash("Admin belum mengatur APP_PASSWORD di environment variables.")
-        elif request.form.get("password", "") == expected:
+        elif hmac.compare_digest(request.form.get("password", ""), expected):
             session.clear()
             session["logged_in"] = True
             return redirect(url_for("home"))
@@ -72,9 +96,9 @@ def login():
             flash("Password tidak cocok.")
     return page("""
     <section class="panel"><h2>Masuk ke workspace</h2>
-    <form method="post"><label>Password aplikasi</label><input type="password" name="password" required autocomplete="current-password">
+    <form method="post"><input type="hidden" name="_csrf_token" value="{{ csrf }}"><label>Password aplikasi</label><input type="password" name="password" required autocomplete="current-password">
     <button type="submit">Masuk</button></form><p class="muted">Akses pribadi. Tidak ada pendaftaran publik.</p></section>
-    """)
+    """, csrf=csrf_token())
 
 @app.get("/logout")
 def logout():
@@ -112,6 +136,7 @@ Balas dalam Bahasa Indonesia dengan: ringkasan tujuan, checklist wajib, ide capt
 def home():
     result = None
     if request.method == "POST":
+        validate_csrf()
         upload = request.files.get("video")
         brief = request.form.get("brief", "").strip()
         if not upload or not upload.filename:
@@ -154,7 +179,7 @@ def home():
                     pass
     return page("""
     <section class="panel"><h2>1. Masukkan bahan campaign</h2>
-    <form method="post" enctype="multipart/form-data">
+    <form method="post" enctype="multipart/form-data"><input type="hidden" name="_csrf_token" value="{{ csrf }}">
       <label>Brief campaign / SOP</label><textarea name="brief" required placeholder="Tempel arahan campaign, aturan edit, caption, dan ketentuan lainnya..."></textarea>
       <label>Video mentah</label><input type="file" name="video" accept="video/mp4,video/quicktime,video/x-matroska,video/webm" required>
       <p class="muted">Maksimal 500 MB. Video akan diubah ke format vertikal 9:16 (1080 × 1920).</p>
@@ -165,7 +190,7 @@ def home():
     <div class="row"><a class="btn" href="{{ url_for('download', filename=result.video) }}">Unduh video</a>
     <span class="muted">Periksa hasil secara manual sebelum digunakan atau diunggah.</span></div>{% endif %}</section>{% endif %}
     <section class="panel"><h2>Alur kerja</h2><p class="muted">Upload brief + video → Claude membuat checklist dari brief → FFmpeg membuat versi 9:16 → kamu preview dan memutuskan sendiri apakah sudah layak. Aplikasi ini belum menilai isi visual, memilih momen terbaik, atau mengunggah ke Instagram.</p></section>
-    """, result=result)
+    """, result=result, csrf=csrf_token())
 
 @app.get("/media/<path:filename>")
 @login_required
