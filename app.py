@@ -249,6 +249,11 @@ def update_task(task_id):
     notes = request.form.get("notes", "").strip()
     if status not in {"pending","in_progress","blocked","completed"} or len(notes) > 2000:
         abort(400, description="Status atau catatan tidak valid.")
+    # Owner may prepare and review tasks at any time, but starting production
+    # work is restricted to the studio's WIB operating window.
+    if status == "in_progress" and not is_production_window():
+        flash("Studio sedang di luar jam produksi. Task tidak dapat dimulai sebelum pukul 19.00 WIB.")
+        return redirect(url_for("studio_board"))
     with db_connect() as conn:
         task = conn.execute("SELECT id,episode_id FROM tasks WHERE id=?", (task_id,)).fetchone()
         if not task:
