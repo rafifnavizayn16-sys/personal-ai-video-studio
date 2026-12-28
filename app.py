@@ -6,6 +6,7 @@ import hmac
 import secrets
 import subprocess
 from studio_db import connect as db_connect, init_db
+from work_schedule import is_production_window
 from pathlib import Path
 from functools import wraps
 
@@ -87,7 +88,7 @@ def health():
     try:
         with db_connect() as conn:
             conn.execute("SELECT 1").fetchone()
-        return {"status": "ok", "database": "ok"}
+        return {"status": "ok", "database": "ok", "production_window_open": is_production_window()}
     except Exception:
         app.logger.exception("Health check database failure")
         return {"status": "degraded", "database": "unavailable"}, 503
