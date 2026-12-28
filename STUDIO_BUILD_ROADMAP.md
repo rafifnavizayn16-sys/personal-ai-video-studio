@@ -29,8 +29,8 @@ This roadmap is the source of truth for turning the static preview into a usable
 - [x] Add database-level protection against updating/deleting master reference records.
 - [x] Add authenticated read-only API endpoint for studio overview.
 - [x] Keep the public GitHub Pages preview separate from backend secrets and private media.
-- [ ] Add automated tests for schema, access control, and master-reference immutability.
-- [ ] Finish security review of logout/session handling and upload validation.
+- [x] Add automated tests for schema, login access control, CSRF-protected logout, and master-reference immutability.
+- [x] Change logout to authenticated POST with CSRF validation; upload validation still needs a separate review.
 - [ ] Deploy Flask backend to a private host with a persistent disk and configure secrets there.
 - Acceptance: Owner can sign in; data survives app restarts; unauthenticated requests cannot read private records.
 
@@ -72,4 +72,4 @@ This roadmap is the source of truth for turning the static preview into a usable
 
 ## Immediate next implementation
 
-Phase 02 database tests pass. The Flask operations board for Phase 03 has been added, but it still needs route tests and private backend deployment. Do not connect the public Pages preview directly to secrets or private media.
+Phase 02 schema and basic access-control tests are implemented in CI; logout now uses authenticated POST + CSRF. Backend deployment remains blocked on selecting persistent storage and configuring host secrets. Phase 03 operations-board route tests are still pending. Do not connect the public Pages preview directly to secrets or private media.
