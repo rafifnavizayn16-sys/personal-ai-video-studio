@@ -54,8 +54,9 @@ This roadmap is the source of truth for the Personal AI Video Studio. A GitHub P
 - Acceptance: Owner can create a Makeup Story episode, execute text planning tasks, and inspect status/results after refresh.
 
 ### Phase 04 — Reference and media handling
-- [ ] Add upload and versioning for master references with immutable worker permissions.
-- [ ] Add checksum verification, read-only analysis copies, and audit history.
+- [ ] Add Owner-facing upload and versioning UI for master references with immutable worker permissions.
+- [x] Add a backend helper to calculate SHA-256 checksums and register successive immutable master-reference versions.
+- [ ] Add read-only analysis copies, access controls, and audit history for master-reference use.
 - [ ] Store source media, derived media, render outputs, captions, and asset-license notes separately.
 - Acceptance: worker actions cannot alter or delete master references; derived outputs are traceable.
 
@@ -83,4 +84,4 @@ This roadmap is the source of truth for the Personal AI Video Studio. A GitHub P
 
 ## Immediate next implementation
 
-Proceed with Phase 04 without introducing a paid storage dependency: define and test reference/media metadata, upload validation, checksum recording, and immutable master-reference versioning. Keep actual media bytes temporary until a durable storage provider is deliberately selected. Render deployment remains paused by the Owner; do not configure billing, deploy, or claim online availability. Do not treat the studio as always-on or fully autonomous until a live deployment, persistent database, and a real background runner have all been verified.
+Continue Phase 04 by adding the authenticated Owner upload flow, file-type/size validation, safe storage paths, and audit events around the checksum-backed registry. Keep actual media bytes temporary until a durable storage provider is deliberately selected. Render deployment remains paused by the Owner; do not configure billing, deploy, or claim online availability. Do not treat the studio as always-on or fully autonomous until a live deployment, persistent database, and a real background runner have all been verified.
