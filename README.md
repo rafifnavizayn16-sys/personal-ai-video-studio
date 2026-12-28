@@ -6,6 +6,14 @@ Private web workspace for an AI-assisted animated video production studio.
 
 The planned studio has 10 seats total: the human Owner plus 9 AI worker roles. The roles, responsibilities, production workflow, master-reference protection, QC process, and TikTok draft-only policy are documented in [STUDIO_TEAM_AND_SOP.md](STUDIO_TEAM_AND_SOP.md).
 
+## Phase 02 — backend foundation (in progress)
+
+- SQLite database module added with version tracking and persistent records for channels, characters, episodes, tasks, approvals, activity history, and master references.
+- The initial Makeup Story characters (Razza, Tio, Tania) and the three known channels are seeded automatically.
+- Flask initializes the database on startup and exposes an authenticated, read-only `/api/studio/overview` endpoint.
+- Master reference rows are protected by database triggers against update and deletion. New versions must be added as new records.
+- This is a foundation only: the backend still needs deployment to a private host with persistent disk, environment secrets, tests, and operational verification.
+
 ## Current MVP status
 
 The current application is an early prototype, not yet the complete multi-agent 3D animation studio:
