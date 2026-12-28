@@ -26,12 +26,14 @@ class PostgresAdapterTests(unittest.TestCase):
                     (channel["id"], "pg-test.txt", "/tmp/pg-test.txt", "abc123", 1, "owner"),
                 ).fetchone()
                 asset_id = asset["id"]
-                with self.assertRaises(Exception):
+            with self.assertRaises(Exception):
+                with studio_db.connect() as conn:
                     conn.execute(
                         "UPDATE master_assets SET filename=? WHERE id=?",
                         ("tampered.txt", asset_id),
                     )
-                with self.assertRaises(Exception):
+            with self.assertRaises(Exception):
+                with studio_db.connect() as conn:
                     conn.execute("DELETE FROM master_assets WHERE id=?", (asset_id,))
 
 
