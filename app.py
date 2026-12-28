@@ -49,14 +49,14 @@ video{width:100%;max-height:520px;background:#000;border-radius:10px;margin-top:
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#090909;padding:14px;border-radius:9px;color:#eee}
 a{color:var(--gold)}.logout{font-size:13px}.hidden{display:none}
 </style></head><body><main>
-<div class="top"><div><h1>PERSONAL AI VIDEO STUDIO</h1><div class="muted">Claude + FFmpeg · private workspace</div></div>{% if logged %}<a class="logout" href="{{ url_for('logout') }}">Keluar</a>{% endif %}</div>
+<div class="top"><div><h1>PERSONAL AI VIDEO STUDIO</h1><div class="muted">Claude + FFmpeg · private workspace</div></div>{% if logged %}<form method="post" action="{{ url_for('logout') }}" style="margin:0"><input type="hidden" name="_csrf_token" value="{{ logout_csrf }}"><button class="secondary logout" type="submit">Keluar</button></form>{% endif %}</div>
 {% for message in get_flashed_messages() %}<div class="flash">{{ message }}</div>{% endfor %}
 {{ body|safe }}
 </main></body></html>
 """
 
 def page(body, **kwargs):
-    return render_template_string(PAGE, body=render_template_string(body, **kwargs), logged=session.get("logged_in", False))
+    return render_template_string(PAGE, body=render_template_string(body, **kwargs), logged=session.get("logged_in", False), logout_csrf=csrf_token() if session.get("logged_in") else "")
 
 def csrf_token():
     token = session.get("_csrf_token")
@@ -300,8 +300,10 @@ def login():
     <button type="submit">Masuk</button></form><p class="muted">Akses pribadi. Tidak ada pendaftaran publik.</p></section>
     """, csrf=csrf_token())
 
-@app.get("/logout")
+@app.post("/logout")
+@login_required
 def logout():
+    validate_csrf()
     session.clear()
     return redirect(url_for("login"))
 
