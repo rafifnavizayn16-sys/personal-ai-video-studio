@@ -164,9 +164,9 @@ def studio_board():
           <p>{{ e.synopsis }}</p>
           <form method="post" action="{{ url_for('record_approval', episode_id=e.id) }}">
             <input type="hidden" name="_csrf_token" value="{{ csrf }}">
-            <label>Catatan keputusan Head Producer</label><input name="notes" maxlength="2000">
-            <button name="decision" value="acc" type="submit">Head Producer ACC</button>
-            <button class="secondary" name="decision" value="revision" type="submit">Minta revisi</button>
+            <label>Catatan review Owner</label><input name="notes" maxlength="2000">
+            <button name="decision" value="acc" type="submit">Catat ACC manual (Owner)</button>
+            <button class="secondary" name="decision" value="revision" type="submit">Minta revisi (Owner)</button>
           </form>
         </article>
       {% endfor %}{% else %}<p class="muted">Belum ada episode. Buat episode pertama di atas.</p>{% endif %}
@@ -268,17 +268,17 @@ def record_approval(episode_id):
         if not episode:
             abort(404)
         conn.execute(
-            "INSERT INTO approvals(episode_id,stage,decision,decided_by,notes) VALUES (?,'head_producer',?,'owner',?)",
+            "INSERT INTO approvals(episode_id,stage,decision,decided_by,notes) VALUES (?,'owner_manual_review',?,'owner',?)",
             (episode_id, decision, notes),
         )
-        new_status = "head_producer_acc" if decision == "acc" else "revision_requested"
+        new_status = "owner_manual_acc" if decision == "acc" else "revision_requested"
         conn.execute("UPDATE episodes SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
                      (new_status, episode_id))
         conn.execute(
             "INSERT INTO activity_logs(actor,action,entity_type,entity_id,details) VALUES ('owner','approval_recorded','episode',?,?)",
             (episode_id, decision),
         )
-    flash("Keputusan internal tersimpan. Ini bukan persetujuan publikasi.")
+    flash("Review Owner tersimpan. Ini bukan ACC otomatis dari AI Head Producer atau persetujuan publikasi.")
     return redirect(url_for("studio_board"))
 
 @app.route("/login", methods=["GET", "POST"])
