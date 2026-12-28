@@ -24,9 +24,14 @@ This roadmap is the source of truth for turning the static preview into a usable
 ### Phase 02 — Secure application foundation
 - Choose and configure a persistent hosting service for the Flask app.
 - Configure strong `APP_PASSWORD`, `SECRET_KEY`, and API keys only in host secrets, never in Git.
-- Add persistent database storage and schema migrations.
-- Add CSRF protection, secure session cookie settings, upload validation, file size limits, and safe error handling.
-- Add authenticated API endpoints; keep the public GitHub Pages preview free of private data and credentials.
+- [x] Add SQLite persistent database storage and initial schema version tracking.
+- [x] Add tables for channels, characters, episodes, tasks, approvals, activity logs, and master references.
+- [x] Add database-level protection against updating/deleting master reference records.
+- [x] Add authenticated read-only API endpoint for studio overview.
+- [x] Keep the public GitHub Pages preview separate from backend secrets and private media.
+- [ ] Add automated tests for schema, access control, and master-reference immutability.
+- [ ] Finish security review of logout/session handling and upload validation.
+- [ ] Deploy Flask backend to a private host with a persistent disk and configure secrets there.
 - Acceptance: Owner can sign in; data survives app restarts; unauthenticated requests cannot read private records.
 
 ### Phase 03 — Studio operations workspace
@@ -63,4 +68,4 @@ This roadmap is the source of truth for turning the static preview into a usable
 
 ## Immediate next implementation
 
-Start Phase 02 with a security and deployment review of the Flask prototype, then add persistent data storage and authenticated API foundations before building more dashboard controls. Do not connect the public Pages preview directly to secrets or private media.
+Phase 02 is underway: SQLite schema and the authenticated overview API have been added. Next, add automated tests and complete the security review, then deploy the Flask backend to a private host with persistent storage and environment secrets. Do not connect the public Pages preview directly to secrets or private media.
