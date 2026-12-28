@@ -17,7 +17,8 @@ The planned studio has 10 seats total: the human Owner plus 9 AI worker roles. T
 ## Current MVP status
 
 The current application is an early prototype, not yet the complete multi-agent 3D animation studio:
-- Password-protected login (no public registration).
+- Password-protected login (no public registration); logout is an authenticated POST protected by CSRF validation.
+- CI tests cover database seeding, master-reference immutability, login access control, and logout CSRF behavior.
 - Paste a campaign brief / SOP.
 - Upload one raw video (MP4, MOV, MKV, WEBM; max 500 MB).
 - Claude creates a checklist and caption/hashtag suggestions from the brief and filename.
