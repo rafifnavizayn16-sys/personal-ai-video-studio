@@ -113,6 +113,174 @@ def studio_overview():
         }
     return {"channels": channels, "characters": characters, "counts": counts}
 
+
+# Phase 03: real studio operations workspace.
+WORKFLOW_TASKS = [
+    ("head_producer", "Personal Assistant / Head Producer"),
+    ("research_storyboard", "Research & Storyboard Artist"),
+    ("character_designer", "Character Designer"),
+    ("modeler_rigger", "3D Modeler & Rigger"),
+    ("artist_motion", "3D Artist & Motion Designer"),
+    ("lighting_render", "Lighting & Render Artist"),
+    ("audio_voice", "Audio & Voice Specialist"),
+    ("video_editor", "Video Editor"),
+    ("qc_inspector", "QC Inspector"),
+]
+
+
+@app.get("/studio")
+@login_required
+def studio_board():
+    with db_connect() as conn:
+        episodes = [dict(row) for row in conn.execute(
+            """SELECT episodes.*, channels.name AS channel_name,
+                      (SELECT COUNT(*) FROM tasks WHERE tasks.episode_id=episodes.id) AS task_count
+               FROM episodes JOIN channels ON channels.id=episodes.channel_id
+               ORDER BY episodes.updated_at DESC, episodes.id DESC"""
+        )]
+        tasks = [dict(row) for row in conn.execute(
+            """SELECT tasks.*, episodes.title AS episode_title
+               FROM tasks JOIN episodes ON episodes.id=tasks.episode_id
+               ORDER BY tasks.episode_id DESC, tasks.id"""
+        )]
+    return page("""
+    <section class="panel">
+      <h2>Studio Operations Board</h2>
+      <p class="muted">Episode, pembagian tugas, dan status tersimpan di database.</p>
+      <form method="post" action="{{ url_for('create_episode') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf }}">
+        <label>Judul episode / ide cerita</label><input name="title" maxlength="180" required>
+        <label>Channel</label><select name="channel_slug" required>
+          {% for c in channels %}<option value="{{ c.slug }}">{{ c.name }}</option>{% endfor %}
+        </select>
+        <label>Sinopsis / brief</label><textarea name="synopsis" maxlength="12000"></textarea>
+        <button type="submit">Buat episode & susun task</button>
+      </form>
+    </section>
+    <section class="panel"><h2>Episode aktif</h2>
+      {% if episodes %}{% for e in episodes %}
+        <article style="border-top:1px solid #333;padding:14px 0">
+          <strong>{{ e.title }}</strong><div class="muted">{{ e.channel_name }} · {{ e.status }} · {{ e.task_count }} task</div>
+          <p>{{ e.synopsis }}</p>
+          <form method="post" action="{{ url_for('record_approval', episode_id=e.id) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf }}">
+            <label>Catatan keputusan Head Producer</label><input name="notes" maxlength="2000">
+            <button name="decision" value="acc" type="submit">Head Producer ACC</button>
+            <button class="secondary" name="decision" value="revision" type="submit">Minta revisi</button>
+          </form>
+        </article>
+      {% endfor %}{% else %}<p class="muted">Belum ada episode. Buat episode pertama di atas.</p>{% endif %}
+    </section>
+    <section class="panel"><h2>Task board</h2>
+      {% if tasks %}{% for t in tasks %}
+        <article style="border-top:1px solid #333;padding:12px 0">
+          <strong>{{ t.title }}</strong><div class="muted">{{ t.episode_title }} · {{ t.status }}</div>
+          <form method="post" action="{{ url_for('update_task', task_id=t.id) }}">
+            <input type="hidden" name="_csrf_token" value="{{ csrf }}">
+            <select name="status">
+              {% for status in statuses %}<option value="{{ status }}" {% if t.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}
+            </select>
+            <input name="notes" maxlength="2000" placeholder="Catatan progres (opsional)">
+            <button type="submit">Simpan status</button>
+          </form>
+        </article>
+      {% endfor %}{% else %}<p class="muted">Task akan muncul setelah episode dibuat.</p>{% endif %}
+    </section>
+    <p><a href="{{ url_for('home') }}">Kembali ke workspace upload</a></p>
+    """, csrf=csrf_token(), episodes=episodes, tasks=tasks,
+       channels=[dict(row) for row in db_channels()],
+       statuses=["pending","in_progress","blocked","completed"])
+ 
+
+def db_channels():
+    with db_connect() as conn:
+        return conn.execute("SELECT slug,name FROM channels ORDER BY id").fetchall()
+
+
+@app.post("/studio/episodes")
+@login_required
+def create_episode():
+    validate_csrf()
+    title = request.form.get("title", "").strip()
+    synopsis = request.form.get("synopsis", "").strip()
+    slug = request.form.get("channel_slug", "")
+    if not title or len(title) > 180 or len(synopsis) > 12000:
+        abort(400, description="Judul atau sinopsis tidak valid.")
+    with db_connect() as conn:
+        channel = conn.execute("SELECT id FROM channels WHERE slug=?", (slug,)).fetchone()
+        if not channel:
+            abort(400, description="Channel tidak ditemukan.")
+        cur = conn.execute(
+            "INSERT INTO episodes(channel_id,title,synopsis,status) VALUES (?,?,?,'proposal')",
+            (channel["id"], title, synopsis),
+        )
+        episode_id = cur.lastrowid
+        conn.executemany(
+            "INSERT INTO tasks(episode_id,role_key,title,status) VALUES (?,?,?,'pending')",
+            [(episode_id, key, role) for key, role in WORKFLOW_TASKS],
+        )
+        conn.execute(
+            "INSERT INTO activity_logs(actor,action,entity_type,entity_id,details) VALUES ('owner','episode_created','episode',?,?)",
+            (episode_id, title),
+        )
+    flash("Episode dibuat dan 9 task awal berhasil disusun.")
+    return redirect(url_for("studio_board"))
+
+
+@app.post("/studio/tasks/<int:task_id>")
+@login_required
+def update_task(task_id):
+    validate_csrf()
+    status = request.form.get("status", "")
+    notes = request.form.get("notes", "").strip()
+    if status not in {"pending","in_progress","blocked","completed"} or len(notes) > 2000:
+        abort(400, description="Status atau catatan tidak valid.")
+    with db_connect() as conn:
+        task = conn.execute("SELECT id,episode_id FROM tasks WHERE id=?", (task_id,)).fetchone()
+        if not task:
+            abort(404)
+        conn.execute(
+            "UPDATE tasks SET status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (status, notes, task_id),
+        )
+        conn.execute(
+            "UPDATE episodes SET updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (task["episode_id"],),
+        )
+        conn.execute(
+            "INSERT INTO activity_logs(actor,action,entity_type,entity_id,details) VALUES ('owner','task_status_changed','task',?,?)",
+            (task_id, status),
+        )
+    flash("Status task tersimpan.")
+    return redirect(url_for("studio_board"))
+
+
+@app.post("/studio/episodes/<int:episode_id>/approval")
+@login_required
+def record_approval(episode_id):
+    validate_csrf()
+    decision = request.form.get("decision", "")
+    notes = request.form.get("notes", "").strip()
+    if decision not in {"acc","revision"} or len(notes) > 2000:
+        abort(400, description="Keputusan tidak valid.")
+    with db_connect() as conn:
+        episode = conn.execute("SELECT id FROM episodes WHERE id=?", (episode_id,)).fetchone()
+        if not episode:
+            abort(404)
+        conn.execute(
+            "INSERT INTO approvals(episode_id,stage,decision,decided_by,notes) VALUES (?,'head_producer',?,'owner',?)",
+            (episode_id, decision, notes),
+        )
+        new_status = "head_producer_acc" if decision == "acc" else "revision_requested"
+        conn.execute("UPDATE episodes SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                     (new_status, episode_id))
+        conn.execute(
+            "INSERT INTO activity_logs(actor,action,entity_type,entity_id,details) VALUES ('owner','approval_recorded','episode',?,?)",
+            (episode_id, decision),
+        )
+    flash("Keputusan internal tersimpan. Ini bukan persetujuan publikasi.")
+    return redirect(url_for("studio_board"))
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
