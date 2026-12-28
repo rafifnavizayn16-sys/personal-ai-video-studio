@@ -9,6 +9,7 @@ from studio_db import connect as db_connect, init_db
 from work_schedule import is_production_window
 from media_cleanup import cleanup_media
 from agent_orchestrator import build_head_producer_prompt, parse_head_producer_plan, ROLE_KEYS, ROLE_LABELS
+from task_queue import enqueue_episode_tasks, queue_summary, list_episode_queue
 from pathlib import Path
 from functools import wraps
 
@@ -158,6 +159,11 @@ def studio_board():
                FROM tasks JOIN episodes ON episodes.id=tasks.episode_id
                ORDER BY tasks.episode_id DESC, tasks.id"""
         )]
+        queue_items = [dict(row) for row in conn.execute(
+            """SELECT task_queue.*, episodes.title AS episode_title
+               FROM task_queue JOIN episodes ON episodes.id=task_queue.episode_id
+               ORDER BY task_queue.id DESC LIMIT 60"""
+        )]
     return page("""
     <section class="panel">
       <h2>Studio Operations Board</h2>
@@ -190,6 +196,16 @@ def studio_board():
         </article>
       {% endfor %}{% else %}<p class="muted">Belum ada episode. Buat episode pertama di atas.</p>{% endif %}
     </section>
+    <section class="panel"><h2>Antrean produksi</h2>
+      <p class="muted">Antrean tersimpan di database. Status queued berarti menunggu worker; belum ada pekerjaan yang diklaim atau dieksekusi.</p>
+      <p class="muted">Queued: {{ queue_counts.get('queued', 0) }} · Running: {{ queue_counts.get('running', 0) }} · Selesai: {{ queue_counts.get('completed', 0) }} · Gagal: {{ queue_counts.get('failed', 0) }}</p>
+      {% if queue_items %}{% for q in queue_items %}
+        <article style="border-top:1px solid #333;padding:10px 0">
+          <strong>{{ q.role_key }}</strong><div class="muted">{{ q.episode_title }} · {{ q.status }} · percobaan {{ q.attempts }}</div>
+          {% if q.last_error %}<p class="muted">{{ q.last_error }}</p>{% endif %}
+        </article>
+      {% endfor %}{% else %}<p class="muted">Belum ada task yang masuk antrean.</p>{% endif %}
+    </section>
     <section class="panel"><h2>Task board</h2>
       {% if tasks %}{% for t in tasks %}
         <article style="border-top:1px solid #333;padding:12px 0">
@@ -207,8 +223,8 @@ def studio_board():
       {% endfor %}{% else %}<p class="muted">Task akan muncul setelah episode dibuat.</p>{% endif %}
     </section>
     <p><a href="{{ url_for('home') }}">Kembali ke workspace upload</a></p>
-    """, csrf=csrf_token(), episodes=episodes, tasks=tasks,
-       channels=[dict(row) for row in db_channels()],
+    """, csrf=csrf_token(), episodes=episodes, tasks=tasks, queue_items=queue_items,
+       queue_counts=queue_summary(), channels=[dict(row) for row in db_channels()],
        statuses=["pending","in_progress","blocked","completed"])
  
 
@@ -332,7 +348,8 @@ def generate_episode_plan(episode_id):
             "INSERT INTO activity_logs(actor,action,entity_type,entity_id,details) VALUES ('head_producer','plan_generated','episode',?,?)",
             (episode_id, "Rencana AI dibuat; seluruh task tetap menunggu eksekusi dan review."),
         )
-    flash("Rencana Head Producer tersimpan untuk sembilan divisi. Belum ada video atau aset yang dianggap selesai.")
+    queued_count = enqueue_episode_tasks(episode_id)
+    flash(f"Rencana Head Producer tersimpan. {queued_count} task masuk antrean untuk worker. Antrean belum dieksekusi dan belum menghasilkan video atau aset.")
     return redirect(url_for("studio_board"))
 
 
