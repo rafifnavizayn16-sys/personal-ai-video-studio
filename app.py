@@ -320,9 +320,9 @@ def generate_episode_plan(episode_id):
             )
         producer_notes = (
             "Logline: " + plan["episode_logline"]
-            + "\\nArahan: " + plan["creative_direction"]
-            + "\\nPertanyaan Owner: " + ("; ".join(plan["owner_questions"]) or "Tidak ada")
-            + "\\nDependensi belum tersedia: " + ("; ".join(plan["blocked_capabilities"]) or "Tidak ada")
+            + "\nArahan: " + plan["creative_direction"]
+            + "\nPertanyaan Owner: " + ("; ".join(plan["owner_questions"]) or "Tidak ada")
+            + "\nDependensi belum tersedia: " + ("; ".join(plan["blocked_capabilities"]) or "Tidak ada")
         )
         conn.execute(
             "UPDATE tasks SET notes=? ,updated_at=CURRENT_TIMESTAMP WHERE episode_id=? AND role_key='head_producer'",
