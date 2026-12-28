@@ -7,6 +7,7 @@ import secrets
 import subprocess
 from studio_db import connect as db_connect, init_db
 from work_schedule import is_production_window
+from media_cleanup import cleanup_media
 from pathlib import Path
 from functools import wraps
 
@@ -81,6 +82,18 @@ def login_required(fn):
             return redirect(url_for("login"))
         return fn(*args, **kwargs)
     return wrapper
+
+@app.before_request
+def scheduled_media_cleanup():
+    # Render Free may sleep; run cleanup on startup/first request and periodically
+    # while the service is awake. Files are restricted to the app media folders.
+    import time
+    now = time.time()
+    last = app.config.get("_last_media_cleanup", 0)
+    if now - last >= 6 * 60 * 60:
+        cleanup_media(UPLOAD_DIR, OUTPUT_DIR)
+        app.config["_last_media_cleanup"] = now
+
 
 @app.get("/health")
 def health():
