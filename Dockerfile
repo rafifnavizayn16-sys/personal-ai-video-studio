@@ -7,5 +7,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 RUN mkdir -p /var/data/uploads /var/data/outputs
 ENV DATA_DIR=/var/data
-EXPOSE 10000
-CMD ["gunicorn", "--workers", "1", "--threads", "4", "--timeout", "1200", "--bind", "0.0.0.0:10000", "app:app"]
+EXPOSE 3000
+CMD ["sh", "-c", "exec gunicorn --workers 1 --threads 4 --timeout 1200 --access-logfile - --error-logfile - --bind 0.0.0.0:${PORT:-3000} app:app"]
